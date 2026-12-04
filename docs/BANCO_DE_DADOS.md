@@ -1732,18 +1732,24 @@ O atesto é assinado no SEI e a liquidação e o pagamento são do FIPLAN; aqui 
   mesmo contrato e nota paga ou cancelada não muda de itens. `itens_contrato.quantidade_entregue` passa a ser a soma das
   notas não canceladas (recalculada só nos itens que entram em nota).
 - `contrato_empenhos`: empenhos do FIP 614 ligados ao contrato. Só se liga candidato (`contrato_empenho_candidato`):
-  empenho que já aponta para o contrato, do mesmo fornecedor ou código de credor do FIPLAN, do mesmo processo SEI ou,
-  no contrato da agência, do elemento 33. Empenho que paga nota não se desliga. O contrato da agência continua com
-  `passagem_contrato_empenhos` (Gabinete); as leituras somam as duas ligações (`contrato_empenho_ligado`).
+  empenho que já aponta para o contrato, ou de natureza de serviço ou obra (elementos 30, 35, 37, 39, 40, 51 e 52; o 33
+  só no contrato da agência) **e** do mesmo fornecedor, do mesmo código de credor do FIPLAN, do mesmo processo SEI ou do
+  contrato das passagens. Credor que é servidor (`fin_credores_servidores`, diárias e afins) nunca é candidato. Empenho
+  que paga nota não se desliga. O contrato da agência continua com `passagem_contrato_empenhos` (Gabinete); as leituras
+  somam as duas ligações (`contrato_empenho_ligado`), mas as do Gabinete só aparecem para quem tem uma permissão
+  `contratos.passagens.*` (`contrato_ve_passagens`).
 - `medicoes_contrato` (já existia, sem tela): nº automático por contrato (o cliente manda 0), índice único
   (contrato, nº), `updated_at`/`updated_by`; gatilho `contrato_conferir_medicao`: nasce em rascunho em contrato
   assinado; rascunho → aprovada (pede `valor_aprovado`; `data_aprovacao` e `aprovado_por` = servidor do perfil, pelo
   banco) ou rejeitada (pede motivo), e de volta a rascunho; só rascunho se apaga; a que virou nota não muda.
-- Valor executado: `contrato_recalcular_executado` (SECURITY DEFINER) soma as notas liquidadas e pagas e as faturas
-  das passagens liquidadas e pagas, e grava `valor_executado` e `saldo_contrato` (= valor atual − executado). Roda nos
-  gatilhos de `contrato_notas_fiscais` e `passagem_faturas` quando algo entra, sai ou muda de valor entre as liquidadas
-  e pagas. O gatilho antigo `atualizar_saldo_contrato` (executado pelas medições) saiu; a migração recalculou todos os
-  contratos e avisa quantos mudaram.
+- Valor executado: `contrato_recalcular_executado` (SECURITY DEFINER) soma as notas liquidadas e pagas, as faturas
+  das passagens liquidadas e pagas e as medições aprovadas ou pagas que ainda não têm nota liquidada ou paga, e grava
+  `valor_executado` e `saldo_contrato` (= valor atual − executado). Roda nos gatilhos de `contrato_notas_fiscais`,
+  `passagem_faturas` (quando algo entra, sai ou muda de valor entre as liquidadas e pagas) e `medicoes_contrato`. O
+  gatilho antigo `atualizar_saldo_contrato` saiu. A migração recalculou só os contratos com notas, faturas ou medições
+  aprovadas; o executado digitado à mão nos demais fica como estava (o aviso da migração diz quantos em cada caso).
+  Os gatilhos `contratos_travar_execucao` e `itens_contrato_travar_entregue` impedem que a tela grave
+  `valor_executado`, `saldo_contrato` ou `quantidade_entregue` direto (o valor anterior é mantido).
 - `contrato_salvar_nota(_nota, _itens)` (SECURITY INVOKER): grava a nota e os itens numa transação.
 - Leituras estreitas (SECURITY DEFINER; `fin_empenhos` e `fin_empenho_documentos_fiplan` seguem do Financeiro):
   `contrato_empenhos_resumo` (empenhos ligados com empenhado, anulado, liquidado e pago do último FIP 614; módulo

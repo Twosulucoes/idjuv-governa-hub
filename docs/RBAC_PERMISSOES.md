@@ -1097,13 +1097,16 @@ SEI); o próprio fiscal lançando o atesto fica para a C4.
 |---|---|---|
 | Ver as abas Notas fiscais, Empenhos e Medições e o saldo | módulo `compras` ou `contratos` (RLS); a ficha pede o módulo `contratos` **e** `contratos.visualizar`, `criar` ou `editar` | RLS de SELECT; `contrato_empenhos_resumo` e `contrato_documentos_fiplan` conferem o módulo; `ProtectedRoute` de `/contratos/:id` |
 | Lançar, corrigir, atestar, liquidar, pagar, cancelar e apagar nota (só recebida se apaga) | `contratos.financeiro` | RLS de `contrato_notas_fiscais` e `contrato_nota_itens`; fluxo e travas no gatilho `contrato_conferir_nota` |
-| Ligar e desligar empenho | `contratos.financeiro` | RLS de `contrato_empenhos`; só candidato (mesmo credor ou processo) no gatilho |
+| Ligar e desligar empenho | `contratos.financeiro` | RLS de `contrato_empenhos`; só candidato (serviço ou obra do mesmo fornecedor, credor ou processo; nunca credor servidor) no gatilho |
 | Listar empenhos candidatos | módulo **e** `contratos.financeiro` | `contrato_empenhos_candidatos` (SECURITY DEFINER, só nº, exercício, natureza, credor, processo e valores) |
 | Lançar e aprovar medição | `contratos.financeiro` ou `contratos.editar` | RLS de `medicoes_contrato` (antes bastava o módulo) |
 | Apagar medição (só rascunho) | `contratos.financeiro` | RLS de DELETE e gatilho `contrato_conferir_medicao` |
 
-- O valor executado e o saldo do contrato são do banco (`contrato_recalcular_executado`, SECURITY DEFINER): ninguém os
-  grava pela tela.
+- O valor executado, o saldo do contrato e a quantidade entregue de cada item são do banco
+  (`contrato_recalcular_executado`, SECURITY DEFINER, e as travas `contratos_travar_execucao` e
+  `itens_contrato_travar_entregue`): ninguém os grava pela tela, nem com `contratos.editar`.
+- Os empenhos ligados pelo Gabinete ao contrato da agência só aparecem nas leituras de Contratos para quem tem uma
+  permissão `contratos.passagens.*`.
 - Os botões só aparecem com a permissão, mas quem decide é o banco.
 
 ### Gabinete: passagens aéreas

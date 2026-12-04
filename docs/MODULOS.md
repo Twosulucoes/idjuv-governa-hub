@@ -228,9 +228,10 @@ um só para quem tem a permissão; nenhum aponta mais para o guia de Compras.
 - **Contratos (entrega C3):** a ficha ganha o quadro do saldo (valor atual, executado, em andamento, saldo e, com
   empenhos, empenhado e pago) e as abas **Notas fiscais** (recebida → atestada com o documento do SEI → liquidada → paga
   com a OB/NOB escolhida dos empenhos; selo "sem atesto" depois de 10 dias; itens cobrados por nota), **Empenhos** (liga
-  os empenhos do FIP 614 do mesmo credor ou processo e mostra empenhado, liquidado e pago por exercício; o contrato da
+  os empenhos de serviço ou obra do FIP 614 do mesmo credor ou processo e mostra empenhado, liquidado e pago por exercício; o contrato da
   agência soma os empenhos ligados pelo Gabinete) e **Medições** (serviço por medição e obra; a aprovada vira nota). O
-  executado passa a ser a soma das notas liquidadas e pagas (mais as faturas das passagens) e a quantidade entregue de
+  executado passa a ser a soma das notas liquidadas e pagas, das faturas das passagens e das medições aprovadas que
+  ainda não viraram nota liquidada (o digitado à mão em contrato sem nada disso fica como estava), e a quantidade entregue de
   cada item sai das notas. O painel mostra as notas sem atesto há mais de 10 dias. Gravar pede a permissão nova
   `contratos.financeiro` ([plano](./superpowers/plans/2026-12-04-contratos-c3-execucao-financeira.md)).
 
