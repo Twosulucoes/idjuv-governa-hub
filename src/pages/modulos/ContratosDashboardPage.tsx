@@ -1,13 +1,19 @@
 /**
  * DASHBOARD - CONTRATOS
  * Usa ModuleLayout para navegação modular e os padrões do design system
- * (PageHeader, KpiCard).
+ * (PageHeader, KpiCard). Desde a C3, mostra as notas fiscais recebidas há mais de DIAS_SEM_ATESTO dias sem atesto,
+ * cada uma levando à aba Notas fiscais da ficha.
  */
 
-import { FileText, Calendar, CalendarClock, CalendarX2, ClipboardX, UserX, BarChart3, Globe, AlertCircle, ShoppingCart, FileCheck, Upload } from "lucide-react";
+import { FileText, Calendar, CalendarClock, CalendarX2, ClipboardX, UserX, BarChart3, Globe, AlertCircle, ShoppingCart, FileCheck, Upload, ReceiptText } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { ModuleLayout } from "@/components/layout";
 import { useContratosDashboardStats } from "@/hooks/dashboard";
+import { useNotasSemAtesto } from "@/hooks/useContratosFinanceiro";
+import { DIAS_SEM_ATESTO, diasSemAtesto } from "@/lib/contratos/financeiro";
+import { hojeIso } from "@/lib/contratos/vigencia";
+import { formatCurrency, formatDateBR } from "@/lib/formatters";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -30,6 +36,8 @@ interface Indicador {
 
 export default function ContratosDashboardPage() {
   const { data: stats, isLoading, isError, refetch } = useContratosDashboardStats();
+  const semAtesto = useNotasSemAtesto();
+  const hoje = hojeIso();
   const { hasAnyPermission } = useAuth();
   const PERMISSOES_LISTA = ["contratos.visualizar", "contratos.criar", "contratos.editar"];
   const podeVerLista = hasAnyPermission(PERMISSOES_LISTA);
@@ -124,6 +132,51 @@ export default function ContratosDashboardPage() {
             })}
           </ul>
         </section>
+
+        {/* Notas fiscais sem atesto (C3): só aparece quando há alguma */}
+        {!!semAtesto.data?.total && (
+          <Card>
+            <CardHeader>
+              <h2 className="flex flex-wrap items-center gap-2 text-h2 text-foreground">
+                <ReceiptText className="h-5 w-5" aria-hidden="true" />
+                Notas sem atesto há mais de {DIAS_SEM_ATESTO} dias
+                <Badge variant="destructive">{numero.format(semAtesto.data.total)}</Badge>
+              </h2>
+              <CardDescription>Recebidas do contratado e ainda sem o atesto do fiscal no SEI. As mais antigas primeiro.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="divide-y divide-border">
+                {semAtesto.data.notas.map((n) => (
+                  <li key={n.id}>
+                    <Link
+                      to={n.contrato ? `/contratos/${n.contrato.id}?aba=notas` : "/contratos/lista"}
+                      className="flex flex-col gap-1 rounded-md px-2 py-3 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <span className="min-w-0 text-sm">
+                        <span className="font-medium">
+                          Nota {n.numero}{n.serie ? ` / ${n.serie}` : ""}
+                          {n.contrato && ` · contrato ${n.contrato.numero_contrato}/${n.contrato.ano}`}
+                        </span>
+                        {n.contrato && <span className="block truncate text-muted-foreground">{n.contrato.objeto_resumido || n.contrato.objeto}</span>}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-2 text-sm">
+                        <span className="tabular-nums">{formatCurrency(Number(n.valor))}</span>
+                        <Badge variant="destructive">
+                          {diasSemAtesto({ situacao: "recebida", data_recebimento: n.data_recebimento }, hoje)} dias · recebida em {formatDateBR(n.data_recebimento)}
+                        </Badge>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {semAtesto.data.total > semAtesto.data.notas.length && (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Mostrando {semAtesto.data.notas.length} de {numero.format(semAtesto.data.total)}; as outras estão na aba Notas fiscais de cada contrato.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {/* Ações rápidas */}
         <Card>
