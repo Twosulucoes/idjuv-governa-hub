@@ -97,7 +97,7 @@ export function PcaDocumentosTab({ plano, itens, tetos, classificadores }: PcaDo
         </Alert>
       )}
       <div className="grid gap-4 md:grid-cols-3">
-        <Card>
+        <Card className="flex flex-col">
           <CardHeader>
             <CardTitle className="text-base">Relatório do PCA (PDF)</CardTitle>
             <CardDescription>
@@ -105,14 +105,14 @@ export function PcaDocumentosTab({ plano, itens, tetos, classificadores }: PcaDo
               a lista dos itens. Serve de anexo no SEI; a aprovação continua sendo ato da presidência.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="mt-auto">
             <Button onClick={baixarPdf} disabled={desabilitado || gerandoPdf} className="w-full sm:w-auto">
               {gerandoPdf || carregando ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : <FileText className="mr-2 h-4 w-4" aria-hidden />}
               Baixar PDF
             </Button>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="flex flex-col">
           <CardHeader>
             <CardTitle className="text-base">Planilha completa (Excel)</CardTitle>
             <CardDescription>
@@ -120,14 +120,14 @@ export function PcaDocumentosTab({ plano, itens, tetos, classificadores }: PcaDo
               aba do PNCP.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="mt-auto">
             <Button variant="outline" onClick={baixarPlanilha} disabled={desabilitado} className="w-full sm:w-auto">
               <FileSpreadsheet className="mr-2 h-4 w-4" aria-hidden />
               Baixar planilha
             </Button>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="flex flex-col">
           <CardHeader>
             <CardTitle className="text-base">Planilha do PNCP (Excel)</CardTitle>
             <CardDescription>
@@ -135,7 +135,7 @@ export function PcaDocumentosTab({ plano, itens, tetos, classificadores }: PcaDo
               cada código. O PNCP não recebe planilha: ela serve para quem publica copiar sem redigitar.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="mt-auto">
             <Button variant="outline" onClick={baixarPncp} disabled={desabilitado} className="w-full sm:w-auto">
               <FileSpreadsheet className="mr-2 h-4 w-4" aria-hidden />
               Baixar planilha do PNCP
