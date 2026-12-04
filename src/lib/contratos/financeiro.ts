@@ -33,10 +33,6 @@ export function proximasSituacoesNota(atual: string): SituacaoNota[] {
   return FLUXO[atual as SituacaoNota] ?? [];
 }
 
-export function podeMudarNota(de: string, para: string): boolean {
-  return proximasSituacoesNota(de).includes(para as SituacaoNota);
-}
-
 /** `para` vem antes de `de` no caminho normal (voltar um passo). */
 export function ehVolta(de: string, para: string): boolean {
   const a = ORDEM_NOTA.indexOf(de as SituacaoNota);
@@ -168,6 +164,12 @@ export function conferirNotaItens(valorNota: Valor, itens: { valor: Valor }[]) {
   const diferenca = centavos(num(valorNota) - soma);
   return { soma, diferenca, confere: diferenca === 0 };
 }
+
+/** Valor para o campo do formulário: "1234,56" (sem milhar, como o usuário edita); vazio sem valor. */
+export const valorTexto = (v: number | null | undefined) =>
+  v === null || v === undefined || !Number.isFinite(v)
+    ? ""
+    : v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 
 /** Valor sugerido do item na nota: quantidade × valor unitário. */
 export const valorItemNota = (quantidade: Valor, valorUnitario: Valor) => centavos(num(quantidade) * num(valorUnitario));
@@ -312,6 +314,9 @@ type NotaPlanilha = {
 
 const data = (v: string | null) => (v ? formatDateBR(v) : "");
 
+/** Empenho da nota que não está na lista do usuário: ligado pelas passagens (só quem tem as passagens vê o nº). */
+export const EMPENHO_PELAS_PASSAGENS = "Empenho ligado pelas passagens";
+
 /** Linhas da planilha das notas do contrato; `empenhos` traduz o id para o nº do empenho. */
 export function linhasPlanilhaNotas(notas: NotaPlanilha[], empenhos: ReadonlyMap<string, string>) {
   return notas.map((n) => ({
@@ -321,7 +326,7 @@ export function linhasPlanilhaNotas(notas: NotaPlanilha[], empenhos: ReadonlyMap
     "Valor": formatCurrency(num(n.valor)),
     "Período": n.periodo_inicio ? `${data(n.periodo_inicio)} a ${data(n.periodo_fim)}` : "",
     "Situação": rotuloSituacaoNota(n.situacao),
-    "Empenho": n.empenho_id ? empenhos.get(n.empenho_id) ?? "" : "",
+    "Empenho": n.empenho_id ? empenhos.get(n.empenho_id) ?? EMPENHO_PELAS_PASSAGENS : "",
     "Atesto": n.atesto_data ? `${data(n.atesto_data)} · SEI ${n.atesto_documento_sei ?? ""}` : "",
     "Liquidação": n.liquidacao_data ? `${data(n.liquidacao_data)}${n.liquidacao_numero ? ` · ${n.liquidacao_numero}` : ""}` : "",
     "Pagamento": n.pagamento_data ? `${data(n.pagamento_data)} · OB ${n.ob_numero ?? ""}` : "",

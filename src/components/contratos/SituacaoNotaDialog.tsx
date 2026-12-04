@@ -13,9 +13,9 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useDocumentosFiplanContrato, useEmpenhosDoContrato, useMudarSituacaoNota } from "@/hooks/useContratosFinanceiro";
+import { LIMITE_DOCUMENTOS, useDocumentosFiplanContrato, useEmpenhosDoContrato, useMudarSituacaoNota } from "@/hooks/useContratosFinanceiro";
 import { ehVolta, pendenciasSituacaoNota, proximasSituacoesNota } from "@/lib/contratos/financeiro";
-import { hojeIso } from "@/lib/contratos/vigencia";
+import { hojeISO } from "@/lib/datas/hojeLocal";
 import { formatCurrency, formatDateBR } from "@/lib/formatters";
 import { rotuloSituacaoNota, type DocumentoFiplan, type NotaComItens, type SituacaoNota } from "@/types/contratos";
 
@@ -28,7 +28,16 @@ interface Props {
 const DIGITAR = "__digitar__";
 const textoDocumento = (d: DocumentoFiplan) => `${d.numero} · ${formatDateBR(d.data)} · ${formatCurrency(Number(d.valor))} (empenho ${d.empenho_numero})`;
 
-/** Escolhe a LIQ ou a NOB da lista do FIP 614 (preenche nº e data) ou deixa digitar. */
+/** Valor do item da lista: o mesmo nº pode aparecer em empenhos diferentes. */
+const chaveDocumento = (d: DocumentoFiplan) => `${d.empenho_id}|${d.numero}`;
+/** Separa "empenho_id|nº" (o uuid não tem "|"; o nº fica com o resto). */
+const numeroDaChave = (chave: string) => chave.slice(chave.indexOf("|") + 1);
+
+/**
+ * Escolhe a LIQ ou a NOB da lista do FIP 614 (preenche nº e data) ou deixa digitar. O modo "digitar" é derivado a
+ * cada render (a lista pode chegar depois de o diálogo abrir): sem documentos, com nº que não está na lista ou
+ * quando o usuário escolhe "Outro".
+ */
 function DocumentoFiplanCampo({
   id,
   rotulo,
@@ -44,32 +53,33 @@ function DocumentoFiplanCampo({
   onNumero: (v: string) => void;
   onData: (v: string) => void;
 }) {
-  const conhecido = documentos.find((d) => d.numero === numero);
-  const [digitando, setDigitando] = useState(documentos.length === 0 || (!!numero && !conhecido));
-  useEffect(() => {
-    if (documentos.length === 0) setDigitando(true);
-  }, [documentos.length]);
+  const [escolhida, setEscolhida] = useState<string | null>(null);
+  const [outro, setOutro] = useState(false);
+  const conhecido =
+    documentos.find((d) => chaveDocumento(d) === escolhida && d.numero === numero) ?? documentos.find((d) => d.numero === numero);
+  const digitando = documentos.length === 0 || outro || (!!numero && !conhecido);
 
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{rotulo}</Label>
       {documentos.length > 0 && (
         <Select
-          value={digitando ? DIGITAR : conhecido ? numero : undefined}
+          value={digitando ? DIGITAR : conhecido ? chaveDocumento(conhecido) : undefined}
           onValueChange={(v) => {
             if (v === DIGITAR) {
-              setDigitando(true);
+              setOutro(true);
               return;
             }
-            setDigitando(false);
-            const d = documentos.find((x) => x.numero === v);
-            onNumero(v);
+            setOutro(false);
+            setEscolhida(v);
+            const d = documentos.find((x) => chaveDocumento(x) === v);
+            onNumero(numeroDaChave(v));
             if (d?.data) onData(d.data);
           }}
         >
           <SelectTrigger id={digitando ? undefined : id}><SelectValue placeholder="Escolha do FIP 614" /></SelectTrigger>
           <SelectContent>
-            {documentos.map((d) => <SelectItem key={`${d.empenho_id}-${d.numero}`} value={d.numero}>{textoDocumento(d)}</SelectItem>)}
+            {documentos.map((d) => <SelectItem key={chaveDocumento(d)} value={chaveDocumento(d)}>{textoDocumento(d)}</SelectItem>)}
             <SelectItem value={DIGITAR}>Outro (digitar)</SelectItem>
           </SelectContent>
         </Select>
@@ -98,12 +108,12 @@ export function SituacaoNotaDialog({ open, onOpenChange, nota }: Props) {
   useEffect(() => {
     if (!open || !nota) return;
     setNova(opcoes[0] ?? "");
-    setAtestoData(nota.atesto_data ?? hojeIso());
+    setAtestoData(nota.atesto_data ?? hojeISO());
     setAtestoDoc(nota.atesto_documento_sei ?? "");
     setEmpenhoId(nota.empenho_id ?? (empenhos.data?.length === 1 ? empenhos.data[0].empenho_id : ""));
-    setLiquidacaoData(nota.liquidacao_data ?? hojeIso());
+    setLiquidacaoData(nota.liquidacao_data ?? hojeISO());
     setLiquidacaoNumero(nota.liquidacao_numero ?? "");
-    setPagamentoData(nota.pagamento_data ?? hojeIso());
+    setPagamentoData(nota.pagamento_data ?? hojeISO());
     setOb(nota.ob_numero ?? "");
     setMotivo("");
     setTentou(false);
@@ -252,6 +262,11 @@ export function SituacaoNotaDialog({ open, onOpenChange, nota }: Props) {
                 <Textarea id="nsit-motivo" rows={3} value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={1000} />
                 <p className="text-sm text-muted-foreground">A nota cancelada sai do saldo dos itens e solta a medição de origem.</p>
               </div>
+            )}
+            {(avanca && (nova === "liquidada" || nova === "paga")) && docs.length >= LIMITE_DOCUMENTOS && (
+              <p className="text-sm text-muted-foreground">
+                Lista do FIP 614 cortada em {LIMITE_DOCUMENTOS} documentos (os mais recentes): se não achar a LIQ ou a NOB, digite o nº.
+              </p>
             )}
             {tentou && falta.map((f) => <p key={f} className="text-sm font-medium text-destructive" role="alert">{f}</p>)}
           </div>

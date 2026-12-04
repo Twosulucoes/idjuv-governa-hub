@@ -7,10 +7,10 @@ import {
   ehVolta,
   limiteRecebimentoSemAtesto,
   linhasPlanilhaNotas,
+  valorTexto,
   medicoesParaNota,
   notaSemAtesto,
   pendenciasSituacaoNota,
-  podeMudarNota,
   proximasSituacoesMedicao,
   proximasSituacoesNota,
   referenciaFiplan,
@@ -39,10 +39,9 @@ describe("fluxo da nota (igual ao gatilho contrato_conferir_nota)", () => {
   });
 
   it("recusa pular passo", () => {
-    expect(podeMudarNota("recebida", "liquidada")).toBe(false);
-    expect(podeMudarNota("recebida", "paga")).toBe(false);
-    expect(podeMudarNota("paga", "cancelada")).toBe(false);
-    expect(podeMudarNota("liquidada", "paga")).toBe(true);
+    expect(proximasSituacoesNota("recebida")).not.toContain("liquidada");
+    expect(proximasSituacoesNota("recebida")).not.toContain("paga");
+    expect(proximasSituacoesNota("paga")).not.toContain("cancelada");
   });
 
   it("sabe quando é volta", () => {
@@ -267,5 +266,22 @@ describe("planilha das notas", () => {
     expect(linha["Situação"]).toBe("Paga");
     expect(linha["Empenho"]).toBe("2026NE0001");
     expect(linha["Pagamento"]).toBe("15/11/2026 · OB 2026NOB1");
+  });
+
+  it("empenho fora da lista do usuário aparece como ligado pelas passagens", () => {
+    const base = linhasPlanilhaNotas(
+      [{
+        numero: "1", serie: null, data_emissao: "2026-11-01", data_recebimento: "2026-11-01", valor: 1, situacao: "recebida",
+        periodo_inicio: null, periodo_fim: null, empenho_id: "oculto", atesto_data: null, atesto_documento_sei: null,
+        liquidacao_data: null, liquidacao_numero: null, pagamento_data: null, ob_numero: null, processo_sei_pagamento: null, descricao: null,
+      }],
+      new Map(),
+    );
+    expect(base[0]["Empenho"]).toBe("Empenho ligado pelas passagens");
+  });
+
+  it("valor para o campo do formulário", () => {
+    expect(valorTexto(1234.5)).toBe("1234,50");
+    expect(valorTexto(null)).toBe("");
   });
 });

@@ -138,6 +138,8 @@ export default function ContratoFichaPage() {
   const c = contrato.data;
   // Medições: serviço medido e obra, ou qualquer contrato que já tenha medição
   const temMedicoes = !!c && (TIPOS_COM_MEDICAO.has(c.tipo_contrato ?? "") || (medicoes.data?.length ?? 0) > 0);
+  // ?aba=medicoes num contrato sem a aba cai em Dados (enquanto as medições carregam, a aba ainda pode aparecer)
+  const abaInicial = aba === "medicoes" && !temMedicoes && !medicoes.isLoading ? "dados" : aba;
   const processos = useProcessosContratacao(!!c?.processo_licitatorio_id);
   const salvar = useSalvarContrato();
   const excluir = useExcluirContrato();
@@ -198,7 +200,7 @@ export default function ContratoFichaPage() {
           </Card>
         )}
         {c.status !== "rascunho" && <SaldoContratoCard contrato={c} />}
-        <Tabs defaultValue={aba}>
+        <Tabs key={abaInicial} defaultValue={abaInicial}>
           <TabsList className="h-auto flex-wrap justify-start">
             <TabsTrigger value="dados">Dados</TabsTrigger>
             <TabsTrigger value="alteracoes">Alterações</TabsTrigger>

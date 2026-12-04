@@ -14,6 +14,7 @@ import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, For
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useSalvarMedicao } from "@/hooks/useContratosFinanceiro";
+import { valorTexto } from "@/lib/contratos/financeiro";
 import { lerNumeroBr } from "@/lib/pca/numero";
 import type { Medicao } from "@/types/contratos";
 
@@ -32,8 +33,6 @@ const schema = z
 
 type FormData = z.infer<typeof schema>;
 
-const valorTexto = (v: number | null | undefined) =>
-  v === null || v === undefined ? "" : v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 
 interface Props {
   /** "nova" abre em branco; uma medição em rascunho abre para corrigir. */
@@ -45,7 +44,10 @@ interface Props {
 export function MedicaoFormDialog({ medicao, contratoId, onClose }: Props) {
   const salvar = useSalvarMedicao();
   const existente = medicao && medicao !== "nova" ? medicao : null;
-  const form = useForm<FormData>({ resolver: zodResolver(schema) });
+  const form = useForm<FormData>({
+    resolver: zodResolver(schema),
+    defaultValues: { periodo_inicio: "", periodo_fim: "", valor_medido: "", nota_fiscal_numero: "", observacoes: "" },
+  });
 
   useEffect(() => {
     if (!medicao) return;

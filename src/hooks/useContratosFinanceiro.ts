@@ -16,7 +16,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import type { TablesUpdate } from '@/integrations/supabase/types';
 import { limiteRecebimentoSemAtesto } from '@/lib/contratos/financeiro';
-import { hojeIso } from '@/lib/contratos/vigencia';
+import { hojeISO } from '@/lib/datas/hojeLocal';
 import type {
   DocumentoFiplan,
   EmpenhoCandidatoContrato,
@@ -27,6 +27,10 @@ import type {
 } from '@/types/contratos';
 
 const CHAVE = 'contratos-financeiro';
+/** Tetos de cada leitura (PostgREST e LIMIT das RPCs): a tela avisa quando a lista chega neles. */
+export const LIMITE_NOTAS = 1000;
+export const LIMITE_CANDIDATOS = 300;
+export const LIMITE_DOCUMENTOS = 500;
 
 export interface NotaInput {
   id?: string;
@@ -148,7 +152,7 @@ export function useNotasContrato(contratoId: string | undefined) {
         .eq('contrato_id', contratoId!)
         .order('data_emissao', { ascending: false })
         .order('numero')
-        .range(0, 999);
+        .range(0, LIMITE_NOTAS - 1);
       if (error) throw error;
       return (data ?? []) as unknown as NotaComItens[];
     },
@@ -219,7 +223,7 @@ export function useNotasSemAtesto() {
         .from('contrato_notas_fiscais')
         .select('id, numero, serie, data_recebimento, valor, contrato:contratos(id, numero_contrato, ano, objeto, objeto_resumido)', { count: 'exact' })
         .eq('situacao', 'recebida')
-        .lte('data_recebimento', limiteRecebimentoSemAtesto(hojeIso()))
+        .lte('data_recebimento', limiteRecebimentoSemAtesto(hojeISO()))
         .order('data_recebimento')
         .limit(8);
       if (error) throw error;

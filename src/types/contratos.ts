@@ -25,7 +25,7 @@ export type SituacaoContrato = Database["public"]["Enums"]["status_contrato"];
 type Funcoes = Database["public"]["Functions"];
 
 export type NotaFiscal = Tabelas["contrato_notas_fiscais"]["Row"];
-export type NotaItem = Tabelas["contrato_nota_itens"]["Row"];
+type NotaItem = Tabelas["contrato_nota_itens"]["Row"];
 /** Nota com os itens do contrato que ela cobra. */
 export type NotaComItens = NotaFiscal & { itens: NotaItem[] };
 export type Medicao = Tabelas["medicoes_contrato"]["Row"];
@@ -154,7 +154,7 @@ export const SITUACOES_NOTA = [
 export type SituacaoNota = (typeof SITUACOES_NOTA)[number]["value"];
 
 /** Situações da medição (enum status_medicao). "Enviada" e "paga" vêm de antes da C3; a tela não as dá. */
-export const SITUACOES_MEDICAO = [
+const SITUACOES_MEDICAO = [
   { value: "rascunho", label: "Rascunho" },
   { value: "enviada", label: "Enviada" },
   { value: "aprovada", label: "Aprovada" },

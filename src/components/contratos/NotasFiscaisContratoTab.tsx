@@ -25,9 +25,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { exportarParaExcel } from "@/export/exportExcel";
-import { useEmpenhosDoContrato, useExcluirNota, useNotasContrato } from "@/hooks/useContratosFinanceiro";
-import { DIAS_SEM_ATESTO, diasSemAtesto, linhasPlanilhaNotas, notaSemAtesto, totaisNotasPorSituacao } from "@/lib/contratos/financeiro";
-import { hojeIso } from "@/lib/contratos/vigencia";
+import { LIMITE_NOTAS, useEmpenhosDoContrato, useExcluirNota, useNotasContrato } from "@/hooks/useContratosFinanceiro";
+import {
+  DIAS_SEM_ATESTO,
+  EMPENHO_PELAS_PASSAGENS,
+  diasSemAtesto,
+  linhasPlanilhaNotas,
+  notaSemAtesto,
+  totaisNotasPorSituacao,
+} from "@/lib/contratos/financeiro";
+import { hojeISO } from "@/lib/datas/hojeLocal";
 import { formatCurrency, formatDateBR } from "@/lib/formatters";
 import { SITUACOES_NOTA, rotuloSituacaoNota, type ContratoFicha, type NotaComItens, type SituacaoNota } from "@/types/contratos";
 import { TOM_NOTA } from "./tonsFinanceiro";
@@ -48,7 +55,7 @@ export function NotasFiscaisContratoTab({ contrato: c, podeFinanceiro }: Props) 
   const [mudando, setMudando] = useState<NotaComItens | null>(null);
   const [apagando, setApagando] = useState<NotaComItens | null>(null);
 
-  const hoje = hojeIso();
+  const hoje = hojeISO();
   const lista = useMemo(() => notas.data ?? [], [notas.data]);
   const totais = useMemo(() => totaisNotasPorSituacao(lista), [lista]);
   const filtradas = filtro === TODAS ? lista : lista.filter((n) => n.situacao === filtro);
@@ -82,7 +89,7 @@ export function NotasFiscaisContratoTab({ contrato: c, podeFinanceiro }: Props) 
       ordenarPor: (n) => Number(n.valor),
       alinhamento: "direita",
     },
-    { id: "empenho", cabecalho: "Empenho", celula: (n) => (n.empenho_id ? numeroEmpenho.get(n.empenho_id) ?? "ligado" : "—") },
+    { id: "empenho", cabecalho: "Empenho", celula: (n) => (n.empenho_id ? numeroEmpenho.get(n.empenho_id) ?? EMPENHO_PELAS_PASSAGENS : "—") },
     {
       id: "situacao",
       cabecalho: "Situação",
@@ -96,6 +103,11 @@ export function NotasFiscaisContratoTab({ contrato: c, podeFinanceiro }: Props) 
       {c.status === "rascunho" && (
         <Alert>
           <AlertDescription>Nota fiscal só entra em contrato assinado: tire o contrato do rascunho antes.</AlertDescription>
+        </Alert>
+      )}
+      {lista.length >= LIMITE_NOTAS && (
+        <Alert>
+          <AlertDescription>Lista cortada nas {LIMITE_NOTAS} notas mais recentes: refine o filtro ou a busca para achar as mais antigas.</AlertDescription>
         </Alert>
       )}
       {semAtesto > 0 && (

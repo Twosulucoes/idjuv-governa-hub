@@ -28,7 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useExcluirMedicao, useMedicoesContrato, useMudarSituacaoMedicao, useNotasContrato } from "@/hooks/useContratosFinanceiro";
-import { proximasSituacoesMedicao } from "@/lib/contratos/financeiro";
+import { proximasSituacoesMedicao, valorTexto } from "@/lib/contratos/financeiro";
 import { formatCurrency, formatDateBR } from "@/lib/formatters";
 import { lerNumeroBr } from "@/lib/pca/numero";
 import { rotuloSituacaoMedicao, rotuloSituacaoNota, type ContratoFicha, type Medicao } from "@/types/contratos";
@@ -44,7 +44,6 @@ interface Props {
 
 type Decisao = { medicao: Medicao; para: "aprovada" | "rejeitada" | "rascunho" };
 
-const valorTexto = (v: number) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 
 export function MedicoesContratoTab({ contrato: c, podeGravar, podeFinanceiro }: Props) {
   const medicoes = useMedicoesContrato(c.id);
@@ -224,7 +223,7 @@ function DecisaoMedicaoDialog({ decisao, contratoId, onClose }: { decisao: Decis
     let dados;
     if (para === "aprovada") {
       const v = lerNumeroBr(valor);
-      if (!Number.isFinite(v) || v < 0) return setErro("Valor aprovado inválido (ex.: 8.000,00).");
+      if (!Number.isFinite(v) || v <= 0) return setErro("Valor aprovado maior que zero (ex.: 8.000,00). Se não há o que pagar, rejeite.");
       dados = { ...base, valor_aprovado: v };
     } else if (para === "rejeitada") {
       if (!motivo.trim()) return setErro("Escreva o motivo da rejeição.");

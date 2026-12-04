@@ -11,7 +11,7 @@ import { ModuleLayout } from "@/components/layout";
 import { useContratosDashboardStats } from "@/hooks/dashboard";
 import { useNotasSemAtesto } from "@/hooks/useContratosFinanceiro";
 import { DIAS_SEM_ATESTO, diasSemAtesto } from "@/lib/contratos/financeiro";
-import { hojeIso } from "@/lib/contratos/vigencia";
+import { hojeISO } from "@/lib/datas/hojeLocal";
 import { formatCurrency, formatDateBR } from "@/lib/formatters";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
@@ -37,7 +37,7 @@ interface Indicador {
 export default function ContratosDashboardPage() {
   const { data: stats, isLoading, isError, refetch } = useContratosDashboardStats();
   const semAtesto = useNotasSemAtesto();
-  const hoje = hojeIso();
+  const hoje = hojeISO();
   const { hasAnyPermission } = useAuth();
   const PERMISSOES_LISTA = ["contratos.visualizar", "contratos.criar", "contratos.editar"];
   const podeVerLista = hasAnyPermission(PERMISSOES_LISTA);

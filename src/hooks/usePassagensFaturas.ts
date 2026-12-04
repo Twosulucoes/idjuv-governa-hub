@@ -122,9 +122,17 @@ export function useFaturasDosTrechos(trechoIds: string[]) {
   });
 }
 
+/** A fatura liquidada ou paga entra no executado do contrato (C3): a ficha, o saldo e a lista recalculam. */
 function invalidar(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: [CHAVE_FATURAS] });
   qc.invalidateQueries({ queryKey: ['passagem-historico'] });
+  invalidarContratoFinanceiro(qc);
+}
+
+function invalidarContratoFinanceiro(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ['contrato'] });
+  qc.invalidateQueries({ queryKey: ['contratos-financeiro'] });
+  qc.invalidateQueries({ queryKey: ['passagens-contratos'] });
 }
 
 /**
@@ -204,6 +212,7 @@ export function useLigarEmpenho(contratoId: string) {
     onSuccess: (ligar) => {
       qc.invalidateQueries({ queryKey: [CHAVE_EMPENHOS] });
       qc.invalidateQueries({ queryKey: [CHAVE_CANDIDATOS] });
+      invalidarContratoFinanceiro(qc);
       ok(ligar ? 'Empenho ligado ao contrato' : 'Empenho desligado do contrato');
     },
     onError: falha('Não foi possível mudar a ligação do empenho'),

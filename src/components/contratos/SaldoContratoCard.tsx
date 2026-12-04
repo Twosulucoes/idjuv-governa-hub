@@ -33,13 +33,21 @@ export function SaldoContratoCard({ contrato: c }: { contrato: ContratoFicha }) 
 
   const lista = notas.data ?? [];
   const meds = medicoes.data ?? [];
-  const semPassagens = resumoSaldoContrato(c.valor_atual, lista, meds);
-  // o banco soma as faturas das passagens no executado do contrato da agência (o front não as lê aqui)
-  const outros = c.controla_passagens ? Math.max(0, Number(c.valor_executado ?? 0) - semPassagens.executado) : 0;
-  const r = outros > 0 ? resumoSaldoContrato(c.valor_atual, lista, meds, outros) : semPassagens;
-  const origem = ["notas liquidadas e pagas", r.executadoMedicoes > 0 && "medições aprovadas sem nota liquidada ou paga", outros > 0 && "faturas das passagens"]
+  // Executado e saldo são os gravados pelo banco (fonte da verdade); o cálculo local só explica de onde vêm.
+  const local = resumoSaldoContrato(c.valor_atual, lista, meds);
+  const executado = Number(c.valor_executado ?? 0);
+  const saldo = c.saldo_contrato !== null && c.saldo_contrato !== undefined ? Number(c.saldo_contrato) : Math.round((local.valorAtual - executado) * 100) / 100;
+  const percentual = local.valorAtual > 0 ? Math.min(100, Math.max(0, Math.round((executado / local.valorAtual) * 1000) / 10)) : 0;
+  // o que o banco soma além das notas e medições: faturas das passagens (contrato da agência) ou o executado de antes
+  const outros = Math.max(0, Math.round((executado - local.executado) * 100) / 100);
+  const origem = [
+    "notas liquidadas e pagas",
+    local.executadoMedicoes > 0 && "medições aprovadas sem nota liquidada ou paga",
+    outros > 0 && (c.controla_passagens ? "faturas das passagens" : "executado registrado antes das notas"),
+  ]
     .filter(Boolean)
     .join(", ");
+  const r = { valorAtual: local.valorAtual, executado, emAndamento: local.emAndamento, saldo, percentual };
   const emp = empenhos.data?.length ? totaisEmpenhos(empenhos.data) : null;
 
   return (

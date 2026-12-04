@@ -21,8 +21,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useItensContrato } from "@/hooks/useContratos";
 import { useEmpenhosDoContrato, useMedicoesContrato, useNotasContrato, useSalvarNota } from "@/hooks/useContratosFinanceiro";
-import { conferirNotaItens, disponivelItemNaNota, medicoesParaNota, valorDaMedicao, valorItemNota } from "@/lib/contratos/financeiro";
-import { hojeIso } from "@/lib/contratos/vigencia";
+import {
+  EMPENHO_PELAS_PASSAGENS,
+  conferirNotaItens,
+  disponivelItemNaNota,
+  medicoesParaNota,
+  valorDaMedicao,
+  valorItemNota,
+  valorTexto,
+} from "@/lib/contratos/financeiro";
+import { hojeISO } from "@/lib/datas/hojeLocal";
 import { formatCurrency, formatDateBR } from "@/lib/formatters";
 import { lerNumeroBr } from "@/lib/pca/numero";
 import { rotuloSituacaoNota, type ContratoFicha, type ItemContrato, type NotaComItens } from "@/types/contratos";
@@ -30,8 +38,6 @@ import { TOM_NOTA } from "./tonsFinanceiro";
 
 const NENHUM = "nenhum";
 const QTD = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 4 });
-const valorTexto = (v: number | null | undefined) =>
-  v === null || v === undefined ? "" : v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 const qtdTexto = (v: number | null | undefined) =>
   v === null || v === undefined ? "" : v.toLocaleString("pt-BR", { maximumFractionDigits: 4, useGrouping: false });
 const positivo = (t: string) => Number.isFinite(lerNumeroBr(t)) && lerNumeroBr(t) > 0;
@@ -83,7 +89,23 @@ export function NotaFiscalFormDialog({ open, onOpenChange, contrato, nota, medic
   const notas = useNotasContrato(contrato.id);
   const travada = !!nota && (nota.situacao === "paga" || nota.situacao === "cancelada");
   const edita = podeEditar && !travada;
-  const form = useForm<FormData>({ resolver: zodResolver(schema) });
+  const form = useForm<FormData>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      numero: "",
+      serie: "",
+      data_emissao: "",
+      data_recebimento: "",
+      valor: "",
+      periodo_inicio: "",
+      periodo_fim: "",
+      empenho_id: NENHUM,
+      medicao_id: NENHUM,
+      descricao: "",
+      processo_sei_pagamento: "",
+      observacoes: "",
+    },
+  });
   // item_id → quantidade e valor digitados
   const [itens, setItens] = useState<Record<string, ItemDigitado>>({});
   const [erroItens, setErroItens] = useState<string | null>(null);
@@ -109,7 +131,7 @@ export function NotaFiscalFormDialog({ open, onOpenChange, contrato, nota, medic
       numero: nota?.numero ?? "",
       serie: nota?.serie ?? "",
       data_emissao: nota?.data_emissao ?? "",
-      data_recebimento: nota?.data_recebimento ?? hojeIso(),
+      data_recebimento: nota?.data_recebimento ?? hojeISO(),
       valor: nota ? valorTexto(Number(nota.valor)) : "",
       periodo_inicio: nota?.periodo_inicio ?? "",
       periodo_fim: nota?.periodo_fim ?? "",
@@ -125,8 +147,28 @@ export function NotaFiscalFormDialog({ open, onOpenChange, contrato, nota, medic
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reabrir zera o formulário
   }, [open, nota, medicaoInicialId]);
 
+  // Empenhos e medições podem chegar depois de abrir: aplica o padrão só se o campo ainda está vazio
+  useEffect(() => {
+    if (!open || nota || empenhos.data?.length !== 1) return;
+    if (form.getValues("empenho_id") === NENHUM) form.setValue("empenho_id", empenhos.data[0].empenho_id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só quando a lista chega
+  }, [open, nota, empenhos.data]);
+
+  useEffect(() => {
+    if (!open || nota || !medicaoInicialId || !medicoes.data) return;
+    if (!form.getValues("valor")) {
+      form.setValue("medicao_id", medicaoInicialId);
+      aplicarMedicao(medicaoInicialId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só quando a lista chega
+  }, [open, nota, medicaoInicialId, medicoes.data]);
+
   const valorNota = form.watch("valor");
   const listaItens = itensContrato.data ?? [];
+  // quem só lê vê os itens da nota; quem edita vê todos para marcar
+  const itensVisiveis = listaItens.filter((i) => edita || i.id in itens);
+  // o empenho da nota pode ter sido ligado pelas passagens, que só quem tem as passagens vê
+  const empenhoOculto = !!nota?.empenho_id && !empenhos.isLoading && !(empenhos.data ?? []).some((e) => e.empenho_id === nota.empenho_id);
   const marcados = Object.entries(itens).map(([item_id, d]) => ({ item_id, quantidade: lerNumeroBr(d.quantidade), valor: lerNumeroBr(d.valor) }));
   const conf = conferirNotaItens(Number.isFinite(lerNumeroBr(valorNota ?? "")) ? lerNumeroBr(valorNota ?? "") : 0, marcados.map((m) => ({ valor: Number.isFinite(m.valor) ? m.valor : 0 })));
   const qtdNestaNota = (itemId: string) => Number(nota?.itens.find((i) => i.item_id === itemId)?.quantidade ?? 0);
@@ -253,6 +295,7 @@ export function NotaFiscalFormDialog({ open, onOpenChange, contrato, nota, medic
                         {(empenhos.data ?? []).map((e) => (
                           <SelectItem key={e.empenho_id} value={e.empenho_id}>{e.numero} · {e.exercicio}</SelectItem>
                         ))}
+                        {empenhoOculto && <SelectItem value={nota!.empenho_id!}>{EMPENHO_PELAS_PASSAGENS}</SelectItem>}
                       </SelectContent>
                     </Select>
                     <FormDescription>
@@ -309,13 +352,11 @@ export function NotaFiscalFormDialog({ open, onOpenChange, contrato, nota, medic
               </dl>
             )}
 
-            {listaItens.length > 0 && (
+            {itensVisiveis.length > 0 && (
               <fieldset className="space-y-2">
                 <legend className="text-h3 text-foreground">Itens que a nota cobra {edita && <span className="text-sm font-normal text-muted-foreground">(opcional; conta no saldo de cada item)</span>}</legend>
                 <ul className="divide-y divide-border rounded-md border border-border">
-                  {listaItens
-                    .filter((i) => edita || i.id in itens)
-                    .map((i) => {
+                  {itensVisiveis.map((i) => {
                       const marcado = i.id in itens;
                       const disponivel = disponivelItemNaNota(i, qtdNestaNota(i.id));
                       const q = marcado ? lerNumeroBr(itens[i.id].quantidade) : 0;

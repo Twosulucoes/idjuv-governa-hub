@@ -14,8 +14,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useEmpenhosCandidatosContrato, useEmpenhosDoContrato, useLigarEmpenhoContrato } from "@/hooks/useContratosFinanceiro";
+import { LIMITE_CANDIDATOS, useEmpenhosCandidatosContrato, useEmpenhosDoContrato, useLigarEmpenhoContrato } from "@/hooks/useContratosFinanceiro";
 import { referenciaFiplan, totaisEmpenhosPorExercicio } from "@/lib/contratos/financeiro";
+import { hojeISO } from "@/lib/datas/hojeLocal";
 import { formatCurrency, formatDateBR } from "@/lib/formatters";
 import type { EmpenhoCandidatoContrato, EmpenhoContrato } from "@/types/contratos";
 
@@ -29,7 +30,9 @@ const moeda = (v: number) => <span className="tabular-nums">{formatCurrency(v)}<
 
 export function EmpenhosContratoTab({ contratoId, podeFinanceiro }: Props) {
   const empenhos = useEmpenhosDoContrato(contratoId);
-  const [ano, setAno] = useState<string>(String(new Date().getFullYear()));
+  // exercício corrente pelo dia no fuso da sede
+  const anoAtual = Number(hojeISO().slice(0, 4));
+  const [ano, setAno] = useState<string>(String(anoAtual));
   const [ligando, setLigando] = useState(false);
   const candidatos = useEmpenhosCandidatosContrato(contratoId, Number(ano), podeFinanceiro && ligando);
   const ligar = useLigarEmpenhoContrato(contratoId);
@@ -92,7 +95,7 @@ export function EmpenhosContratoTab({ contratoId, podeFinanceiro }: Props) {
     },
   ];
 
-  const anos = Array.from({ length: 4 }, (_, i) => String(new Date().getFullYear() - i));
+  const anos = Array.from({ length: 4 }, (_, i) => String(anoAtual - i));
 
   return (
     <div className="space-y-6">
@@ -186,6 +189,9 @@ export function EmpenhosContratoTab({ contratoId, podeFinanceiro }: Props) {
                   "Só aparecem empenhos de serviço ou obra do mesmo contratado (ou código do credor no FIPLAN) ou do mesmo processo SEI. Confira se o FIP 614 do exercício foi importado no Financeiro e se o contratado e o processo SEI do contrato estão certos, ou escolha outro exercício.",
               }}
             />
+          )}
+          {(candidatos.data?.length ?? 0) >= LIMITE_CANDIDATOS && (
+            <p className="text-sm text-muted-foreground">Lista cortada em {LIMITE_CANDIDATOS} empenhos: refine pela busca ou escolha outro exercício.</p>
           )}
           <p className="text-sm text-muted-foreground">Empenho que paga nota deste contrato só se desliga depois de tirado das notas.</p>
         </section>
