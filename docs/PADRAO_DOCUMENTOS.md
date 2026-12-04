@@ -75,6 +75,14 @@
 > e a diferença para o estimado (Lei 14.133, art. 86, § 2º, II, e art. 107), e o resumo ganha essa coluna
 > (`comparacao` nos dados).
 
+> **PCA, entrega 2 (04/12/2026, documento novo):** `compras-pca` (relatório, paisagem) imprime o Plano de
+> Contratações Anual do exercício: identificação (situação, processo SEI, datas de aprovação e de publicação no PNCP,
+> total, teto e sobra ou falta), o orçamento por ação × fonte (teto da PLOA ou do QDD contra o planejado, com aviso das
+> combinações estouradas), os resumos por fonte, por setor e por grupo do catálogo, o cronograma dos 12 meses e a lista
+> dos itens. Não é ato: a aprovação é da presidência no SEI. Chamado pela aba Documentos de `/compras/pca/:exercicio`;
+> dados montados por `montarItensRelatorio` (`src/lib/pca/relatorios.ts`), o mesmo das planilhas; testes em
+> `__testes__/compras-pca.test.ts` (amostras em `amostras.test.ts`).
+
 > **Contratos C1 (27/10/2026, documento novo):** `contratos-ficha-contrato` (ficha) imprime a ficha do contrato para
 > consulta ou para juntar ao processo no SEI quando quiser: dados do contrato (contratado, objeto, tipo, fundamento,
 > processo SEI, PNCP, setor que pediu, natureza), valores e vigência com a situação do prazo, publicação, gestor e
