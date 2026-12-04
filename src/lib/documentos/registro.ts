@@ -33,6 +33,7 @@ import { fichaContrato } from './modelos/contratos/fichaContrato';
 import { fichaPedidoPassagem } from './modelos/passagens/fichaPedido';
 import { saldoContratoPassagens } from './modelos/passagens/saldoContrato';
 import { relatorioPesquisaPrecos } from './modelos/compras/pesquisaPrecos';
+import { relatorioPca } from './modelos/compras/pca';
 import { relatorioArbitros } from './modelos/arbitros/relatorioArbitros';
 import { relatorioFederacoes, relatorioFederacoesPaisagem } from './modelos/federacoes/relatorioFederacoes';
 import { relatorioCargosVagas } from './modelos/cargos/cargosVagas';
@@ -116,6 +117,8 @@ export const REGISTRO = {
   'contratos-passagens-saldo-contrato': saldoContratoPassagens,
   // Compras — relatório da pesquisa de preços, anexo da nota técnica da EPC (PesquisaPrecosPage)
   'compras-pesquisa-precos': relatorioPesquisaPrecos,
+  // Compras — relatório do PCA (PcaPlanoPage, aba Documentos)
+  'compras-pca': relatorioPca,
   // Árbitros — AdminRelatorios (lista simples ou agrupada por modalidade)
   'arbitros-relatorio-cadastro': relatorioArbitros,
   // Federações — CentralRelatoriosFederacoesDialog (retrato ou paisagem, conforme a tela)

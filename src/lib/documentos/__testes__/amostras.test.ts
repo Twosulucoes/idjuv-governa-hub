@@ -9,6 +9,8 @@ import { fichaContrato } from '../modelos/contratos/fichaContrato';
 import { fichaPedidoPassagem } from '../modelos/passagens/fichaPedido';
 import { saldoContratoPassagens } from '../modelos/passagens/saldoContrato';
 import { relatorioPesquisaPrecos } from '../modelos/compras/pesquisaPrecos';
+import { relatorioPca } from '../modelos/compras/pca';
+import { dadosRelatorioPca } from './fixturesPca';
 import { dadosPesquisaPrecos } from './fixturesPesquisaPrecos';
 import { fichaHistoricoFuncional } from '../modelos/rh/historicoFuncional';
 import { relatorioServidoresDiretoria } from '../modelos/rh/servidoresDiretoria';
@@ -72,5 +74,6 @@ describe.skipIf(!saida)('amostras para inspeção visual', () => {
     gravar('contratos-passagens-saldo-contrato.pdf', renderizarDocumento(saldoContratoPassagens, dadosSaldoContrato(8), marcaTeste, emissaoTeste).doc);
     gravar('contratos-ficha-contrato.pdf', renderizarDocumento(fichaContrato, dadosFichaContrato(4), marcaTeste, emissaoTeste).doc);
     gravar('compras-pesquisa-precos.pdf', renderizarDocumento(relatorioPesquisaPrecos, dadosPesquisaPrecos(), marcaTeste, emissaoTeste).doc);
+    gravar('compras-pca.pdf', renderizarDocumento(relatorioPca, dadosRelatorioPca(12), marcaTeste, emissaoTeste).doc);
   });
 });
