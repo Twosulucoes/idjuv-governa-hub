@@ -998,6 +998,46 @@ ALTER TABLE ONLY public.contrato_alteracoes
 
 
 --
+-- Name: contrato_empenhos contrato_empenhos_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contrato_empenhos
+    ADD CONSTRAINT contrato_empenhos_key UNIQUE (contrato_id, empenho_id);
+
+
+--
+-- Name: contrato_empenhos contrato_empenhos_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contrato_empenhos
+    ADD CONSTRAINT contrato_empenhos_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: contrato_nota_itens contrato_nota_itens_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contrato_nota_itens
+    ADD CONSTRAINT contrato_nota_itens_key UNIQUE (nota_id, item_id);
+
+
+--
+-- Name: contrato_nota_itens contrato_nota_itens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contrato_nota_itens
+    ADD CONSTRAINT contrato_nota_itens_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: contrato_notas_fiscais contrato_notas_fiscais_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contrato_notas_fiscais
+    ADD CONSTRAINT contrato_notas_fiscais_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: contrato_responsaveis contrato_responsaveis_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2470,11 +2510,27 @@ ALTER TABLE ONLY public.medicoes_contrato
 
 
 --
+-- Name: medicoes_contrato medicoes_contrato_periodo_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.medicoes_contrato
+    ADD CONSTRAINT medicoes_contrato_periodo_check CHECK ((periodo_fim >= periodo_inicio)) NOT VALID;
+
+
+--
 -- Name: medicoes_contrato medicoes_contrato_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.medicoes_contrato
     ADD CONSTRAINT medicoes_contrato_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: medicoes_contrato medicoes_contrato_valores_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.medicoes_contrato
+    ADD CONSTRAINT medicoes_contrato_valores_check CHECK (((valor_medido >= (0)::numeric) AND ((valor_aprovado IS NULL) OR (valor_aprovado >= (0)::numeric)))) NOT VALID;
 
 
 --
@@ -4921,6 +4977,41 @@ CREATE INDEX idx_contrato_alteracoes_contrato ON public.contrato_alteracoes USIN
 
 
 --
+-- Name: idx_contrato_empenhos_empenho; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_contrato_empenhos_empenho ON public.contrato_empenhos USING btree (empenho_id);
+
+
+--
+-- Name: idx_contrato_nota_itens_item; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_contrato_nota_itens_item ON public.contrato_nota_itens USING btree (item_id);
+
+
+--
+-- Name: idx_contrato_notas_contrato; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_contrato_notas_contrato ON public.contrato_notas_fiscais USING btree (contrato_id, data_emissao DESC);
+
+
+--
+-- Name: idx_contrato_notas_empenho; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_contrato_notas_empenho ON public.contrato_notas_fiscais USING btree (empenho_id);
+
+
+--
+-- Name: idx_contrato_notas_situacao; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_contrato_notas_situacao ON public.contrato_notas_fiscais USING btree (situacao, data_recebimento);
+
+
+--
 -- Name: idx_contrato_responsaveis_contrato; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7238,6 +7329,13 @@ CREATE INDEX idx_medicoes_contrato_aprovado_por ON public.medicoes_contrato USIN
 
 
 --
+-- Name: idx_medicoes_contrato_contrato; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_medicoes_contrato_contrato ON public.medicoes_contrato USING btree (contrato_id, periodo_inicio DESC);
+
+
+--
 -- Name: idx_memorandos_lotacao_ano; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9030,6 +9128,20 @@ CREATE UNIQUE INDEX uq_contrato_alteracoes_suspensao_aberta ON public.contrato_a
 
 
 --
+-- Name: uq_contrato_notas_medicao; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_contrato_notas_medicao ON public.contrato_notas_fiscais USING btree (medicao_id) WHERE ((medicao_id IS NOT NULL) AND (situacao <> 'cancelada'::text));
+
+
+--
+-- Name: uq_contrato_notas_numero; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_contrato_notas_numero ON public.contrato_notas_fiscais USING btree (contrato_id, numero, COALESCE(serie, ''::text)) WHERE (situacao <> 'cancelada'::text);
+
+
+--
 -- Name: uq_contrato_responsaveis_gestor_ativo; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9041,6 +9153,13 @@ CREATE UNIQUE INDEX uq_contrato_responsaveis_gestor_ativo ON public.contrato_res
 --
 
 CREATE UNIQUE INDEX uq_contrato_responsaveis_papel_ativo ON public.contrato_responsaveis USING btree (contrato_id, papel, servidor_id) WHERE (data_fim IS NULL);
+
+
+--
+-- Name: uq_medicoes_contrato_numero; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_medicoes_contrato_numero ON public.medicoes_contrato USING btree (contrato_id, numero_medicao);
 
 
 --
@@ -10332,13 +10451,6 @@ CREATE TRIGGER trg_atualizar_estatisticas_campanha AFTER INSERT OR DELETE OR UPD
 
 
 --
--- Name: medicoes_contrato trg_atualizar_saldo_contrato; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trg_atualizar_saldo_contrato AFTER INSERT OR DELETE OR UPDATE ON public.medicoes_contrato FOR EACH ROW EXECUTE FUNCTION public.atualizar_saldo_contrato();
-
-
---
 -- Name: fin_empenhos trg_atualizar_saldo_empenho; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -10357,6 +10469,13 @@ CREATE TRIGGER trg_audit_atas_registro_preco AFTER INSERT OR DELETE OR UPDATE ON
 --
 
 CREATE TRIGGER trg_audit_contrato_alteracoes AFTER INSERT OR DELETE OR UPDATE ON public.contrato_alteracoes FOR EACH ROW EXECUTE FUNCTION public.fn_audit_log_licitacoes();
+
+
+--
+-- Name: contrato_notas_fiscais trg_audit_contrato_notas_fiscais; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_audit_contrato_notas_fiscais AFTER INSERT OR DELETE OR UPDATE ON public.contrato_notas_fiscais FOR EACH ROW EXECUTE FUNCTION public.fn_audit_log_licitacoes();
 
 
 --
@@ -10661,6 +10780,76 @@ CREATE TRIGGER trg_contrato_alteracoes_preparar BEFORE INSERT OR UPDATE ON publi
 
 
 --
+-- Name: contrato_empenhos trg_contrato_empenhos_carimbar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_contrato_empenhos_carimbar BEFORE INSERT OR UPDATE ON public.contrato_empenhos FOR EACH ROW EXECUTE FUNCTION public.passagem_carimbar();
+
+
+--
+-- Name: contrato_empenhos trg_contrato_empenhos_conferir; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_contrato_empenhos_conferir BEFORE INSERT OR UPDATE ON public.contrato_empenhos FOR EACH ROW EXECUTE FUNCTION public.contrato_conferir_ligacao_empenho();
+
+
+--
+-- Name: contrato_empenhos trg_contrato_empenhos_desligar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_contrato_empenhos_desligar BEFORE DELETE ON public.contrato_empenhos FOR EACH ROW EXECUTE FUNCTION public.contrato_conferir_desligar_empenho();
+
+
+--
+-- Name: contrato_nota_itens trg_contrato_nota_itens_carimbar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_contrato_nota_itens_carimbar BEFORE INSERT OR UPDATE ON public.contrato_nota_itens FOR EACH ROW EXECUTE FUNCTION public.passagem_carimbar();
+
+
+--
+-- Name: contrato_nota_itens trg_contrato_nota_itens_conferir; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_contrato_nota_itens_conferir BEFORE INSERT OR DELETE OR UPDATE ON public.contrato_nota_itens FOR EACH ROW EXECUTE FUNCTION public.contrato_conferir_nota_item();
+
+
+--
+-- Name: contrato_nota_itens trg_contrato_nota_itens_recalcular; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_contrato_nota_itens_recalcular AFTER INSERT OR DELETE OR UPDATE ON public.contrato_nota_itens FOR EACH ROW EXECUTE FUNCTION public.contrato_nota_itens_recalcular();
+
+
+--
+-- Name: contrato_notas_fiscais trg_contrato_notas_carimbar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_contrato_notas_carimbar BEFORE INSERT OR UPDATE ON public.contrato_notas_fiscais FOR EACH ROW EXECUTE FUNCTION public.passagem_carimbar();
+
+
+--
+-- Name: contrato_notas_fiscais trg_contrato_notas_conferir; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_contrato_notas_conferir BEFORE INSERT OR DELETE OR UPDATE ON public.contrato_notas_fiscais FOR EACH ROW EXECUTE FUNCTION public.contrato_conferir_nota();
+
+
+--
+-- Name: contrato_notas_fiscais trg_contrato_notas_executado; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_contrato_notas_executado AFTER INSERT OR DELETE OR UPDATE ON public.contrato_notas_fiscais FOR EACH ROW EXECUTE FUNCTION public.contrato_recalcular_executado_gatilho();
+
+
+--
+-- Name: contrato_notas_fiscais trg_contrato_notas_itens; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_contrato_notas_itens AFTER UPDATE OF situacao ON public.contrato_notas_fiscais FOR EACH ROW EXECUTE FUNCTION public.contrato_notas_recalcular_itens();
+
+
+--
 -- Name: contrato_responsaveis trg_contrato_responsaveis_preparar; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -10679,6 +10868,13 @@ CREATE TRIGGER trg_contratos_conferir_permissao BEFORE INSERT OR DELETE OR UPDAT
 --
 
 CREATE TRIGGER trg_contratos_preparar BEFORE INSERT OR UPDATE ON public.contratos FOR EACH ROW EXECUTE FUNCTION public.contratos_preparar();
+
+
+--
+-- Name: contratos trg_contratos_travar_execucao; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_contratos_travar_execucao BEFORE INSERT OR UPDATE ON public.contratos FOR EACH ROW EXECUTE FUNCTION public.contratos_travar_execucao();
 
 
 --
@@ -10955,6 +11151,13 @@ CREATE TRIGGER trg_impedir_delecao_parametro BEFORE DELETE ON public.config_para
 
 
 --
+-- Name: itens_contrato trg_itens_contrato_travar_entregue; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_itens_contrato_travar_entregue BEFORE INSERT OR UPDATE ON public.itens_contrato FOR EACH ROW EXECUTE FUNCTION public.itens_contrato_travar_entregue();
+
+
+--
 -- Name: licencas_afastamentos trg_licenca_atualiza_situacao; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -10980,6 +11183,20 @@ CREATE TRIGGER trg_limite_publico BEFORE INSERT ON public.cadastro_arbitros_moda
 --
 
 CREATE TRIGGER trg_limite_publico BEFORE INSERT ON public.federacoes_esportivas FOR EACH ROW EXECUTE FUNCTION public.limite_publico_insercao('federacao_cadastro', '10', 'federacoes');
+
+
+--
+-- Name: medicoes_contrato trg_medicoes_contrato_conferir; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_medicoes_contrato_conferir BEFORE INSERT OR DELETE OR UPDATE ON public.medicoes_contrato FOR EACH ROW EXECUTE FUNCTION public.contrato_conferir_medicao();
+
+
+--
+-- Name: medicoes_contrato trg_medicoes_contrato_executado; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_medicoes_contrato_executado AFTER INSERT OR DELETE OR UPDATE ON public.medicoes_contrato FOR EACH ROW EXECUTE FUNCTION public.contrato_medicoes_executado();
 
 
 --
@@ -11085,6 +11302,13 @@ CREATE TRIGGER trg_passagem_faturas_carimbar BEFORE INSERT OR UPDATE ON public.p
 --
 
 CREATE TRIGGER trg_passagem_faturas_conferir BEFORE INSERT OR DELETE OR UPDATE ON public.passagem_faturas FOR EACH ROW EXECUTE FUNCTION public.passagem_conferir_fatura();
+
+
+--
+-- Name: passagem_faturas trg_passagem_faturas_executado; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_passagem_faturas_executado AFTER INSERT OR DELETE OR UPDATE ON public.passagem_faturas FOR EACH ROW EXECUTE FUNCTION public.contrato_recalcular_executado_gatilho();
 
 
 --
@@ -15433,6 +15657,62 @@ ALTER TABLE ONLY public.conteudo_rascunho
 
 ALTER TABLE ONLY public.contrato_alteracoes
     ADD CONSTRAINT contrato_alteracoes_contrato_id_fkey FOREIGN KEY (contrato_id) REFERENCES public.contratos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: contrato_empenhos contrato_empenhos_contrato_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contrato_empenhos
+    ADD CONSTRAINT contrato_empenhos_contrato_id_fkey FOREIGN KEY (contrato_id) REFERENCES public.contratos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: contrato_empenhos contrato_empenhos_empenho_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contrato_empenhos
+    ADD CONSTRAINT contrato_empenhos_empenho_id_fkey FOREIGN KEY (empenho_id) REFERENCES public.fin_empenhos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: contrato_nota_itens contrato_nota_itens_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contrato_nota_itens
+    ADD CONSTRAINT contrato_nota_itens_item_id_fkey FOREIGN KEY (item_id) REFERENCES public.itens_contrato(id);
+
+
+--
+-- Name: contrato_nota_itens contrato_nota_itens_nota_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contrato_nota_itens
+    ADD CONSTRAINT contrato_nota_itens_nota_id_fkey FOREIGN KEY (nota_id) REFERENCES public.contrato_notas_fiscais(id) ON DELETE CASCADE;
+
+
+--
+-- Name: contrato_notas_fiscais contrato_notas_fiscais_contrato_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contrato_notas_fiscais
+    ADD CONSTRAINT contrato_notas_fiscais_contrato_id_fkey FOREIGN KEY (contrato_id) REFERENCES public.contratos(id);
+
+
+--
+-- Name: contrato_notas_fiscais contrato_notas_fiscais_empenho_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contrato_notas_fiscais
+    ADD CONSTRAINT contrato_notas_fiscais_empenho_id_fkey FOREIGN KEY (empenho_id) REFERENCES public.fin_empenhos(id);
+
+
+--
+-- Name: contrato_notas_fiscais contrato_notas_fiscais_medicao_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contrato_notas_fiscais
+    ADD CONSTRAINT contrato_notas_fiscais_medicao_id_fkey FOREIGN KEY (medicao_id) REFERENCES public.medicoes_contrato(id);
 
 
 --
@@ -20528,6 +20808,24 @@ ALTER TABLE public.conteudo_rascunho ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.contrato_alteracoes ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: contrato_empenhos; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.contrato_empenhos ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: contrato_nota_itens; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.contrato_nota_itens ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: contrato_notas_fiscais; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.contrato_notas_fiscais ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: contrato_responsaveis; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -22356,6 +22654,27 @@ CREATE POLICY rls_delete ON public.contrato_alteracoes FOR DELETE TO authenticat
 
 
 --
+-- Name: contrato_empenhos rls_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_delete ON public.contrato_empenhos FOR DELETE TO authenticated USING (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'::text)));
+
+
+--
+-- Name: contrato_nota_itens rls_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_delete ON public.contrato_nota_itens FOR DELETE TO authenticated USING (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'::text)));
+
+
+--
+-- Name: contrato_notas_fiscais rls_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_delete ON public.contrato_notas_fiscais FOR DELETE TO authenticated USING (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'::text)));
+
+
+--
 -- Name: contrato_responsaveis rls_delete; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -23014,7 +23333,7 @@ CREATE POLICY rls_delete ON public.matriz_raci_processos FOR DELETE TO authentic
 -- Name: medicoes_contrato rls_delete; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY rls_delete ON public.medicoes_contrato FOR DELETE TO authenticated USING ((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)));
+CREATE POLICY rls_delete ON public.medicoes_contrato FOR DELETE TO authenticated USING (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'::text)));
 
 
 --
@@ -24061,6 +24380,27 @@ CREATE POLICY rls_insert ON public.contrato_alteracoes FOR INSERT TO authenticat
 
 
 --
+-- Name: contrato_empenhos rls_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_insert ON public.contrato_empenhos FOR INSERT TO authenticated WITH CHECK (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'::text)));
+
+
+--
+-- Name: contrato_nota_itens rls_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_insert ON public.contrato_nota_itens FOR INSERT TO authenticated WITH CHECK (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'::text)));
+
+
+--
+-- Name: contrato_notas_fiscais rls_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_insert ON public.contrato_notas_fiscais FOR INSERT TO authenticated WITH CHECK (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'::text)));
+
+
+--
 -- Name: contrato_responsaveis rls_insert; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -24735,7 +25075,7 @@ CREATE POLICY rls_insert ON public.matriz_raci_processos FOR INSERT TO authentic
 -- Name: medicoes_contrato rls_insert; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY rls_insert ON public.medicoes_contrato FOR INSERT TO authenticated WITH CHECK ((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)));
+CREATE POLICY rls_insert ON public.medicoes_contrato FOR INSERT TO authenticated WITH CHECK (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND (public.has_permission_code(auth.uid(), 'contratos.financeiro'::text) OR public.has_permission_code(auth.uid(), 'contratos.editar'::text))));
 
 
 --
@@ -25874,6 +26214,27 @@ CREATE POLICY rls_select ON public.conteudo_rascunho FOR SELECT TO authenticated
 --
 
 CREATE POLICY rls_select ON public.contrato_alteracoes FOR SELECT TO authenticated USING ((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)));
+
+
+--
+-- Name: contrato_empenhos rls_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_select ON public.contrato_empenhos FOR SELECT TO authenticated USING ((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)));
+
+
+--
+-- Name: contrato_nota_itens rls_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_select ON public.contrato_nota_itens FOR SELECT TO authenticated USING ((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)));
+
+
+--
+-- Name: contrato_notas_fiscais rls_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_select ON public.contrato_notas_fiscais FOR SELECT TO authenticated USING ((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)));
 
 
 --
@@ -27796,6 +28157,27 @@ CREATE POLICY rls_update ON public.contrato_alteracoes FOR UPDATE TO authenticat
 
 
 --
+-- Name: contrato_empenhos rls_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_update ON public.contrato_empenhos FOR UPDATE TO authenticated USING (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'::text))) WITH CHECK (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'::text)));
+
+
+--
+-- Name: contrato_nota_itens rls_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_update ON public.contrato_nota_itens FOR UPDATE TO authenticated USING (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'::text))) WITH CHECK (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'::text)));
+
+
+--
+-- Name: contrato_notas_fiscais rls_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_update ON public.contrato_notas_fiscais FOR UPDATE TO authenticated USING (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'::text))) WITH CHECK (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'::text)));
+
+
+--
 -- Name: contrato_responsaveis rls_update; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -28472,7 +28854,7 @@ CREATE POLICY rls_update ON public.matriz_raci_processos FOR UPDATE TO authentic
 -- Name: medicoes_contrato rls_update; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY rls_update ON public.medicoes_contrato FOR UPDATE TO authenticated USING ((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text))) WITH CHECK ((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)));
+CREATE POLICY rls_update ON public.medicoes_contrato FOR UPDATE TO authenticated USING (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND (public.has_permission_code(auth.uid(), 'contratos.financeiro'::text) OR public.has_permission_code(auth.uid(), 'contratos.editar'::text)))) WITH CHECK (((public.can_access_module(auth.uid(), 'compras'::text) OR public.can_access_module(auth.uid(), 'contratos'::text)) AND (public.has_permission_code(auth.uid(), 'contratos.financeiro'::text) OR public.has_permission_code(auth.uid(), 'contratos.editar'::text))));
 
 
 --

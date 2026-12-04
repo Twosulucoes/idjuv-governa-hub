@@ -1,6 +1,7 @@
 /**
  * Itens do contrato (itens_contrato): descrição, unidade, quantidade e valor unitário; o total de cada item é calculado
- * pelo banco. Mostra a soma dos itens ao lado do valor do contrato, para conferir. Incluir e alterar exigem
+ * pelo banco. Mostra a soma dos itens ao lado do valor do contrato, para conferir, e o entregue e o saldo de cada item
+ * (C3: o entregue é a soma das notas fiscais não canceladas, gravada pelo banco). Incluir e alterar exigem
  * contratos.criar ou contratos.editar; apagar, contratos.editar (conferido também no banco).
  */
 
@@ -24,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useExcluirItem, useItensContrato, useSalvarItem } from "@/hooks/useContratos";
+import { saldoItem } from "@/lib/contratos/financeiro";
 import { formatCurrency } from "@/lib/formatters";
 import { lerNumeroBr } from "@/lib/pca/numero";
 import type { ItemContrato } from "@/types/contratos";
@@ -75,6 +77,28 @@ export function ItensContratoTab({ contratoId, valorContrato, podeGravar, podeAp
       cabecalho: "Total",
       celula: (i) => <span className="tabular-nums">{formatCurrency(Number(i.valor_total ?? 0))}</span>,
       ordenarPor: (i) => Number(i.valor_total ?? 0),
+      alinhamento: "direita",
+    },
+    {
+      id: "entregue",
+      cabecalho: "Entregue",
+      celula: (i) => <span className="tabular-nums">{QTD.format(saldoItem(i).entregue)}</span>,
+      ordenarPor: (i) => saldoItem(i).entregue,
+      alinhamento: "direita",
+    },
+    {
+      id: "saldo",
+      cabecalho: "Saldo",
+      celula: (i) => {
+        const s = saldoItem(i);
+        return (
+          <span className={s.saldo < 0 ? "tabular-nums font-medium text-destructive" : "tabular-nums"}>
+            {QTD.format(s.saldo)}
+            <span className="block text-xs text-muted-foreground">{formatCurrency(s.valorSaldo)}</span>
+          </span>
+        );
+      },
+      ordenarPor: (i) => saldoItem(i).saldo,
       alinhamento: "direita",
     },
   ];

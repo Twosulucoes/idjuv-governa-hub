@@ -1,8 +1,9 @@
 /**
- * Contratos (módulo Contratos, entregas C1 e C2): cadastro, itens, responsáveis (gestor e fiscais), alterações
- * (aditivo, apostilamento, suspensão, rescisão) e histórico.
- * Banco: contratos, itens_contrato e contrato_responsaveis (migração 20261104090000) e contrato_alteracoes (migração
- * 20261115090000); histórico em audit_log_licitacoes.
+ * Contratos (módulo Contratos, entregas C1 a C3): cadastro, itens, responsáveis (gestor e fiscais), alterações
+ * (aditivo, apostilamento, suspensão, rescisão), histórico e execução financeira (notas fiscais, empenhos e medições).
+ * Banco: contratos, itens_contrato e contrato_responsaveis (migração 20261104090000), contrato_alteracoes (migração
+ * 20261115090000) e contrato_notas_fiscais, contrato_nota_itens, contrato_empenhos e medicoes_contrato (migração
+ * 20261129090000); histórico em audit_log_licitacoes.
  * Spec: docs/superpowers/specs/2026-10-27-contratos-gestao-completa-design.md
  */
 
@@ -19,6 +20,22 @@ export type RegistroHistorico = Pick<
   "id" | "tabela_origem" | "registro_id" | "acao" | "campos_alterados" | "dados_anteriores" | "dados_novos" | "usuario_nome" | "created_at"
 >;
 export type SituacaoContrato = Database["public"]["Enums"]["status_contrato"];
+
+// ---------------------------------------------------------------------------- execução financeira (C3)
+type Funcoes = Database["public"]["Functions"];
+
+export type NotaFiscal = Tabelas["contrato_notas_fiscais"]["Row"];
+type NotaItem = Tabelas["contrato_nota_itens"]["Row"];
+/** Nota com os itens do contrato que ela cobra. */
+export type NotaComItens = NotaFiscal & { itens: NotaItem[] };
+export type Medicao = Tabelas["medicoes_contrato"]["Row"];
+export type SituacaoMedicao = Database["public"]["Enums"]["status_medicao"];
+/** Empenho ligado ao contrato com os totais do último FIP 614 (RPC contrato_empenhos_resumo). */
+export type EmpenhoContrato = Funcoes["contrato_empenhos_resumo"]["Returns"][number];
+/** Empenho que pode ser ligado (RPC contrato_empenhos_candidatos; só com contratos.financeiro). */
+export type EmpenhoCandidatoContrato = Funcoes["contrato_empenhos_candidatos"]["Returns"][number];
+/** Liquidação (LIQ) ou ordem bancária (NOB) dos empenhos ligados (RPC contrato_documentos_fiplan). */
+export type DocumentoFiplan = Funcoes["contrato_documentos_fiplan"]["Returns"][number];
 
 export interface ContratadoResumo {
   id: string;
@@ -126,6 +143,28 @@ export const PROVIDENCIAS_RENOVACAO = [
 ] as const;
 export type ProvidenciaRenovacao = (typeof PROVIDENCIAS_RENOVACAO)[number]["value"];
 
+/** Mesma lista do CHECK de contrato_notas_fiscais.situacao (C3). */
+export const SITUACOES_NOTA = [
+  { value: "recebida", label: "Recebida" },
+  { value: "atestada", label: "Atestada" },
+  { value: "liquidada", label: "Liquidada" },
+  { value: "paga", label: "Paga" },
+  { value: "cancelada", label: "Cancelada" },
+] as const;
+export type SituacaoNota = (typeof SITUACOES_NOTA)[number]["value"];
+
+/** Situações da medição (enum status_medicao). "Enviada" e "paga" vêm de antes da C3; a tela não as dá. */
+const SITUACOES_MEDICAO = [
+  { value: "rascunho", label: "Rascunho" },
+  { value: "enviada", label: "Enviada" },
+  { value: "aprovada", label: "Aprovada" },
+  { value: "rejeitada", label: "Rejeitada" },
+  { value: "paga", label: "Paga" },
+] as const satisfies readonly { value: SituacaoMedicao; label: string }[];
+
+/** Tipos de contrato em que a aba Medições aparece (serviço medido e obra); nos outros, só se já houver medição. */
+export const TIPOS_COM_MEDICAO: ReadonlySet<string> = new Set(["servico_continuo", "servico_escopo", "obra"]);
+
 const rotulo = (lista: readonly { value: string; label: string }[], v: string | null | undefined) =>
   lista.find((x) => x.value === v)?.label ?? v ?? "—";
 
@@ -135,6 +174,8 @@ export const rotuloPapel = (v: string | null | undefined) => rotulo(PAPEIS_RESPO
 export const rotuloMotivoApostilamento = (v: string | null | undefined) => rotulo(MOTIVOS_APOSTILAMENTO, v);
 export const rotuloMotivoRescisao = (v: string | null | undefined) => rotulo(MOTIVOS_RESCISAO, v);
 export const rotuloProvidencia = (v: string | null | undefined) => rotulo(PROVIDENCIAS_RENOVACAO, v);
+export const rotuloSituacaoNota = (v: string | null | undefined) => rotulo(SITUACOES_NOTA, v);
+export const rotuloSituacaoMedicao = (v: string | null | undefined) => rotulo(SITUACOES_MEDICAO, v);
 
 /** Nome do contratado como aparece nas telas (nome fantasia quando houver). */
 export const nomeContratado = (f: Pick<ContratadoResumo, "razao_social" | "nome_fantasia"> | null | undefined) =>

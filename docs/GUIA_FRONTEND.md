@@ -152,6 +152,16 @@ Toda leitura/escrita no Supabase passa por um hook `use<Coisa>` (React Query +
   prorrogação, percentuais de acréscimo e supressão sobre o valor inicial atualizado, avisos de limite, títulos e
   efeitos de cada alteração, documento no SEI) e `src/lib/contratos/vencimentos.ts` (faixas, ação esperada, garantia vencendo, filtros,
   resumo e planilha); `vigencia.ts` ganha `textoDias` e `lista.ts` conta os vencimentos sem providência.
+- **Contratos (entrega C3):** `src/hooks/useContratosFinanceiro.ts` tem as notas (`useNotasContrato` com os itens,
+  salvar pela RPC `contrato_salvar_nota`, mudar situação, apagar só a recebida, `useNotasSemAtesto` para o painel), os
+  empenhos (RPCs estreitas `contrato_empenhos_resumo`, `contrato_empenhos_candidatos` e `contrato_documentos_fiplan`;
+  ligar e desligar em `contrato_empenhos`) e as medições (nº automático pelo banco, aprovar, rejeitar, voltar a
+  rascunho). Nunca envia `valor_executado`, `saldo_contrato` nem `quantidade_entregue` (o banco calcula). Componentes:
+  `SaldoContratoCard` (executado e saldo do banco; a tela só decompõe), `NotasFiscaisContratoTab` com
+  `NotaFiscalFormDialog` e `SituacaoNotaDialog` (LIQ/NOB escolhidas do FIP 614 ou digitadas), `EmpenhosContratoTab`,
+  `MedicoesContratoTab` com `MedicaoFormDialog`; o `ItensContratoTab` ganha entregue e saldo. Regras puras com testes
+  vitest em `src/lib/contratos/financeiro.ts` (fluxo da nota e da medição iguais aos gatilhos, selo "sem atesto" de 10
+  dias no fuso local, saldo e executado, totais dos empenhos por exercício, planilha das notas).
 - **Localizador de processos do SEI** (`src/hooks/useLocalizadorSei.ts`: `useLocalizarProcessos(termo)`, com 300 ms de
   espera depois da última tecla e só com 3 caracteres ou mais, e `useProcessosParados()`): RPCs INVOKER
   `localizar_processos_sei` e `processos_parados`, tipadas pelo `types.ts` (a `origem` é estreitada para as fontes de `OrigemLocalizador`; o contrato entrou na C1). Chave do nº SEI em `src/lib/processos/numeroSei.ts` (espelha `sei_normalizar` do banco) e

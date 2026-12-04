@@ -1,7 +1,9 @@
 /**
- * Ficha do contrato (entregas C1 e C2): abas Dados, Alterações (aditivos, apostilamentos, suspensão e rescisão),
- * Itens, Responsáveis (gestor e fiscais) e Histórico, e a ficha em PDF. Editar e registrar alteração exigem
- * contratos.editar; apagar só rascunho, também com editar (o banco confere tudo).
+ * Ficha do contrato (entregas C1 a C3): o saldo do contrato no alto e as abas Dados, Alterações (aditivos,
+ * apostilamentos, suspensão e rescisão), Notas fiscais, Empenhos, Medições (serviço medido e obra, ou quando já há
+ * medição), Itens (com entregue e saldo), Responsáveis (gestor e fiscais) e Histórico, e a ficha em PDF. Editar e
+ * registrar alteração exigem contratos.editar; apagar só rascunho, também com editar. Notas, situação da nota e
+ * ligação de empenho exigem contratos.financeiro; medição, financeiro ou editar (o banco confere tudo).
  * Spec: docs/superpowers/specs/2026-10-27-contratos-gestao-completa-design.md
  */
 
@@ -12,9 +14,13 @@ import { ModuleLayout } from "@/components/layout";
 import { EmptyState, PageHeader, StatusBadge } from "@/components/design-system";
 import { AlteracoesContratoTab } from "@/components/contratos/AlteracoesContratoTab";
 import { ContratoFormDialog } from "@/components/contratos/ContratoFormDialog";
+import { EmpenhosContratoTab } from "@/components/contratos/EmpenhosContratoTab";
 import { HistoricoContratoTab } from "@/components/contratos/HistoricoContratoTab";
 import { ItensContratoTab } from "@/components/contratos/ItensContratoTab";
+import { MedicoesContratoTab } from "@/components/contratos/MedicoesContratoTab";
+import { NotasFiscaisContratoTab } from "@/components/contratos/NotasFiscaisContratoTab";
 import { ResponsaveisContratoTab } from "@/components/contratos/ResponsaveisContratoTab";
+import { SaldoContratoCard } from "@/components/contratos/SaldoContratoCard";
 import { SeloVigencia } from "@/components/contratos/SeloVigencia";
 import {
   AlertDialog,
@@ -40,15 +46,16 @@ import {
   useResponsaveisContrato,
   useSalvarContrato,
 } from "@/hooks/useContratos";
+import { useMedicoesContrato } from "@/hooks/useContratosFinanceiro";
 import { useToast } from "@/hooks/use-toast";
 import { mascararDocumento } from "@/lib/bancario/comum";
 import { montarFichaContrato } from "@/lib/contratos/ficha";
 import { emVigor } from "@/lib/contratos/lista";
 import { situacaoVigencia, tomSituacaoContrato } from "@/lib/contratos/vigencia";
 import { formatCurrency, formatDateBR } from "@/lib/formatters";
-import { nomeContratado, rotuloSituacaoContrato, rotuloTipoContrato, type ContratoFicha } from "@/types/contratos";
+import { TIPOS_COM_MEDICAO, nomeContratado, rotuloSituacaoContrato, rotuloTipoContrato, type ContratoFicha } from "@/types/contratos";
 
-const ABAS = ["dados", "alteracoes", "itens", "responsaveis", "historico"] as const;
+const ABAS = ["dados", "alteracoes", "notas", "empenhos", "medicoes", "itens", "responsaveis", "historico"] as const;
 
 function Campo({ rotulo, children, largo }: { rotulo: string; children: React.ReactNode; largo?: boolean }) {
   return (
@@ -122,11 +129,17 @@ export default function ContratoFichaPage() {
   const podeEditar = hasPermission("contratos.editar");
   const vePassagens = hasAnyPermission(["contratos.passagens.visualizar", "contratos.passagens.editar", "contratos.passagens.financeiro"]);
   const podeGravarLigados = podeEditar || hasPermission("contratos.criar");
+  const podeFinanceiro = hasPermission("contratos.financeiro");
   const contrato = useContrato(id);
   const itens = useItensContrato(id);
   const responsaveis = useResponsaveisContrato(id);
   const alteracoes = useAlteracoesContrato(id);
+  const medicoes = useMedicoesContrato(id);
   const c = contrato.data;
+  // Medições: serviço medido e obra, ou qualquer contrato que já tenha medição
+  const temMedicoes = !!c && (TIPOS_COM_MEDICAO.has(c.tipo_contrato ?? "") || (medicoes.data?.length ?? 0) > 0);
+  // ?aba=medicoes num contrato sem a aba cai em Dados (enquanto as medições carregam, a aba ainda pode aparecer)
+  const abaInicial = aba === "medicoes" && !temMedicoes && !medicoes.isLoading ? "dados" : aba;
   const processos = useProcessosContratacao(!!c?.processo_licitatorio_id);
   const salvar = useSalvarContrato();
   const excluir = useExcluirContrato();
@@ -186,10 +199,14 @@ export default function ContratoFichaPage() {
             </CardContent>
           </Card>
         )}
-        <Tabs defaultValue={aba}>
+        {c.status !== "rascunho" && <SaldoContratoCard contrato={c} />}
+        <Tabs key={abaInicial} defaultValue={abaInicial}>
           <TabsList className="h-auto flex-wrap justify-start">
             <TabsTrigger value="dados">Dados</TabsTrigger>
             <TabsTrigger value="alteracoes">Alterações</TabsTrigger>
+            <TabsTrigger value="notas">Notas fiscais</TabsTrigger>
+            <TabsTrigger value="empenhos">Empenhos</TabsTrigger>
+            {temMedicoes && <TabsTrigger value="medicoes">Medições</TabsTrigger>}
             <TabsTrigger value="itens">Itens</TabsTrigger>
             <TabsTrigger value="responsaveis">Gestor e fiscais</TabsTrigger>
             <TabsTrigger value="historico">Histórico</TabsTrigger>
@@ -200,6 +217,17 @@ export default function ContratoFichaPage() {
           <TabsContent value="alteracoes" className="mt-4">
             <AlteracoesContratoTab contrato={c} podeEditar={podeEditar} />
           </TabsContent>
+          <TabsContent value="notas" className="mt-4">
+            <NotasFiscaisContratoTab contrato={c} podeFinanceiro={podeFinanceiro} />
+          </TabsContent>
+          <TabsContent value="empenhos" className="mt-4">
+            <EmpenhosContratoTab contratoId={c.id} podeFinanceiro={podeFinanceiro} />
+          </TabsContent>
+          {temMedicoes && (
+            <TabsContent value="medicoes" className="mt-4">
+              <MedicoesContratoTab contrato={c} podeGravar={podeFinanceiro || podeEditar} podeFinanceiro={podeFinanceiro} />
+            </TabsContent>
+          )}
           <TabsContent value="itens" className="mt-4">
             <ItensContratoTab contratoId={c.id} valorContrato={Number(c.valor_atual)} podeGravar={podeGravarLigados} podeApagar={podeEditar} />
           </TabsContent>

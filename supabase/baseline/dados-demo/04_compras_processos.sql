@@ -354,7 +354,9 @@ INSERT INTO public.contrato_alteracoes (id, contrato_id, especie, numero, altera
    'Três viagens não realizadas e frota abaixo do exigido, após notificação e prazo de defesa.', 'Lei nº 14.133/2021, art. 137, I, e art. 138, I', '0876540', '2026-02-13', '2026-02-18', '4.887', NULLIF(current_setting('request.jwt.claim.sub'), '')::uuid);
 
 -- ===================================================================== medições
--- o trigger atualizar_saldo_contrato recalcula valor_executado/saldo a cada medição (ver ajuste no fim)
+-- Desde a C3 (migração 20261129090000) a medição nasce em rascunho e é aprovada depois pela tela; aqui elas entram já
+-- no estado final, com o gatilho de conferência desligado só neste trecho. O executado sai das notas (abaixo).
+ALTER TABLE public.medicoes_contrato DISABLE TRIGGER trg_medicoes_contrato_conferir;
 INSERT INTO public.medicoes_contrato (id, contrato_id, numero_medicao, periodo_inicio, periodo_fim, valor_medido, valor_aprovado, status, data_envio, data_aprovacao, aprovado_por,
   data_pagamento, nota_fiscal_numero, nota_fiscal_data, nota_fiscal_valor, observacoes, motivo_rejeicao, created_by) VALUES
   -- 021/2026 obra
@@ -384,11 +386,32 @@ INSERT INTO public.medicoes_contrato (id, contrato_id, numero_medicao, periodo_i
   ('d4330000-0000-4000-8000-000000000019', 'f5000000-0000-4000-8000-000000000002', 6, '2026-09-01', '2026-09-30', 6000.00, 6000.00, 'aprovada', '2026-10-02 09:00-04', '2026-10-06 09:00-04', 'c0000000-0000-4000-8000-000000000012', NULL, '0968', '2026-10-02', 6000.00, NULL, NULL, NULLIF(current_setting('request.jwt.claim.sub'), '')::uuid),
   ('d4330000-0000-4000-8000-000000000020', 'f5000000-0000-4000-8000-000000000002', 7, '2026-10-01', '2026-10-31', 6000.00, NULL, 'rascunho', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'Em preenchimento pelo fiscal.', NULL, NULLIF(current_setting('request.jwt.claim.sub'), '')::uuid);
 
--- Executado e saldo pelas medições. O valor atual e o fim atual já saíram das alterações (contratos_preparar).
-UPDATE public.contratos c SET
-  valor_executado = coalesce((SELECT sum(m.valor_aprovado) FROM public.medicoes_contrato m WHERE m.contrato_id = c.id AND m.status IN ('aprovada', 'paga')), 0),
-  saldo_contrato = c.valor_atual - coalesce((SELECT sum(m.valor_aprovado) FROM public.medicoes_contrato m WHERE m.contrato_id = c.id AND m.status IN ('aprovada', 'paga')), 0)
-WHERE EXISTS (SELECT 1 FROM public.medicoes_contrato m WHERE m.contrato_id = c.id) OR c.id::text LIKE 'd43%';
+ALTER TABLE public.medicoes_contrato ENABLE TRIGGER trg_medicoes_contrato_conferir;
+
+-- Notas fiscais das medições aprovadas (liquidadas) e pagas (pagas, com a OB), como a DiCOF registraria na aba Notas
+-- fiscais. Os empenhos de demonstração não são destes contratos, então a regra "liquidar pede empenho ligado" fica
+-- desligada só neste trecho (o resto da conferência é o mesmo da tela).
+ALTER TABLE public.contrato_notas_fiscais DISABLE TRIGGER trg_contrato_notas_conferir;
+INSERT INTO public.contrato_notas_fiscais (contrato_id, medicao_id, numero, data_emissao, data_recebimento, valor, periodo_inicio,
+  periodo_fim, descricao, situacao, atesto_data, atesto_documento_sei, liquidacao_data, pagamento_data, ob_numero)
+SELECT m.contrato_id, m.id, m.nota_fiscal_numero, m.nota_fiscal_data, greatest(m.nota_fiscal_data, m.data_envio::date), m.valor_aprovado,
+       m.periodo_inicio, m.periodo_fim, 'Medição nº ' || m.numero_medicao, CASE m.status WHEN 'paga' THEN 'paga' ELSE 'liquidada' END,
+       m.data_aprovacao::date, '0' || (9100000 + m.numero_medicao * 37 + row_number() OVER (ORDER BY m.id))::text,
+       m.data_aprovacao::date + 2,
+       CASE WHEN m.status = 'paga' THEN m.data_pagamento END,
+       CASE WHEN m.status = 'paga' THEN '17302.0001.26.' || lpad((700 + row_number() OVER (ORDER BY m.id))::text, 5, '0') || '-1' END
+  FROM public.medicoes_contrato m
+ WHERE m.status IN ('aprovada', 'paga') AND m.nota_fiscal_numero IS NOT NULL AND m.valor_aprovado IS NOT NULL;
+ALTER TABLE public.contrato_notas_fiscais ENABLE TRIGGER trg_contrato_notas_conferir;
+-- Executado e saldo pelas notas liquidadas e pagas (o gatilho das notas já recalculou; isto cobre os contratos sem nota).
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT c.id FROM public.contratos c WHERE c.id::text LIKE 'd43%' OR c.id::text LIKE 'f5%' LOOP
+    PERFORM public.contrato_recalcular_executado(r.id);
+  END LOOP;
+END;
+$$;
 
 -- ===================================================================== comissões (licitação e fiscalização)
 INSERT INTO public.comissoes (id, nome, tipo, modulo, objeto_tipo, objeto_id, ato_tipo, ato_numero, ato_data, ato_doe_numero, ato_doe_data, data_inicio, data_fim, motivo, status, observacao) VALUES

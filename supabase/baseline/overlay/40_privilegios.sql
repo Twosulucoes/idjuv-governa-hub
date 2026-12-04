@@ -524,3 +524,29 @@ REVOKE EXECUTE ON FUNCTION public.contrato_alteracoes_preparar() FROM PUBLIC, an
 REVOKE EXECUTE ON FUNCTION public.contrato_alteracoes_aplicar() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.contratos_meus_vencimentos() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.contratos_meus_vencimentos() TO authenticated;
+
+-- ---- Contratos C3: execução financeira (migração 20261129090000) ----
+REVOKE EXECUTE ON FUNCTION public.contrato_empenho_candidato(uuid, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.contrato_empenho_ligado(uuid, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.contrato_ve_passagens() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.contrato_conferir_ligacao_empenho() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.contrato_conferir_desligar_empenho() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.contrato_conferir_nota() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.contrato_conferir_nota_item() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.contrato_conferir_medicao() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.contrato_recalcular_executado(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.contrato_recalcular_executado_gatilho() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.contrato_medicoes_executado() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.contratos_travar_execucao() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.itens_contrato_travar_entregue() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.contrato_recalcular_item(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.contrato_nota_itens_recalcular() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.contrato_notas_recalcular_itens() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.contrato_salvar_nota(jsonb, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.contrato_salvar_nota(jsonb, jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.contrato_empenhos_resumo(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.contrato_empenhos_resumo(uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.contrato_empenhos_candidatos(uuid, integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.contrato_empenhos_candidatos(uuid, integer) TO authenticated;
+REVOKE ALL ON FUNCTION public.contrato_documentos_fiplan(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.contrato_documentos_fiplan(uuid) TO authenticated;
