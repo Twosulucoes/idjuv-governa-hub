@@ -3227,6 +3227,19 @@ CREATE POLICY "rls_update" ON public.pca_planos FOR UPDATE TO authenticated
   WITH CHECK ((public.can_access_module(auth.uid(), 'compras')) AND public.has_permission_code(auth.uid(), 'compras.pca.editar'));
 DROP POLICY IF EXISTS "rls_delete" ON public.pca_planos;
 
+-- pca_sugestoes  [permissao: compras]
+DROP POLICY IF EXISTS "rls_select" ON public.pca_sugestoes;
+CREATE POLICY "rls_select" ON public.pca_sugestoes FOR SELECT TO authenticated
+  USING (((public.can_access_module(auth.uid(), 'compras')) AND (public.has_permission_code(auth.uid(), 'compras.pca.visualizar') OR public.has_permission_code(auth.uid(), 'compras.pca.editar'))));
+DROP POLICY IF EXISTS "rls_insert" ON public.pca_sugestoes;
+CREATE POLICY "rls_insert" ON public.pca_sugestoes FOR INSERT TO authenticated
+  WITH CHECK ((public.can_access_module(auth.uid(), 'compras')) AND public.has_permission_code(auth.uid(), 'compras.pca.editar'));
+DROP POLICY IF EXISTS "rls_update" ON public.pca_sugestoes;
+CREATE POLICY "rls_update" ON public.pca_sugestoes FOR UPDATE TO authenticated
+  USING ((public.can_access_module(auth.uid(), 'compras')) AND public.has_permission_code(auth.uid(), 'compras.pca.editar'))
+  WITH CHECK ((public.can_access_module(auth.uid(), 'compras')) AND public.has_permission_code(auth.uid(), 'compras.pca.editar'));
+DROP POLICY IF EXISTS "rls_delete" ON public.pca_sugestoes;
+
 -- pca_tetos  [permissao: compras]
 DROP POLICY IF EXISTS "rls_select" ON public.pca_tetos;
 CREATE POLICY "rls_select" ON public.pca_tetos FOR SELECT TO authenticated

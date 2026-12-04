@@ -48,7 +48,7 @@ function mensagemErro(e: unknown): string {
 }
 
 /** Erro da Edge Function com o texto que ela devolveu ({ error }). */
-async function erroDaFuncao(error: unknown): Promise<Error> {
+async function erroDaFuncao(error: unknown, padrao = 'Não foi possível falar com o catálogo de compras.'): Promise<Error> {
   const contexto = (error as { context?: Response })?.context;
   try {
     const corpo = contexto ? await contexto.json() : null;
@@ -56,7 +56,7 @@ async function erroDaFuncao(error: unknown): Promise<Error> {
   } catch {
     // corpo sem JSON: usa a mensagem padrão
   }
-  return new Error('Não foi possível falar com o catálogo de compras.');
+  return new Error(padrao);
 }
 
 async function chamarCatalogo<T>(body: Record<string, unknown>): Promise<T> {
@@ -395,3 +395,121 @@ export type ServicoCatalogoResumo = Pick<
   ServicoCatalogo,
   'codigo_servico' | 'nome_servico' | 'codigo_classe' | 'nome_classe' | 'codigo_grupo' | 'nome_grupo' | 'codigo_divisao' | 'nome_divisao' | 'codigo_secao' | 'nome_secao'
 >;
+
+// ------------------------------------------------------------------ sugestões (entrega 3, migração 20261129090000)
+
+export type PcaSugestao = Tables<'pca_sugestoes'>;
+
+export interface ResultadoCruzamentoPca {
+  novas: number;
+  pendentes: number;
+  por_origem: Record<string, number>;
+}
+
+export function usePcaSugestoes(planoId: string | undefined) {
+  return useQuery({
+    queryKey: [CHAVE, 'sugestoes', planoId],
+    enabled: !!planoId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('pca_sugestoes')
+        .select('*')
+        .eq('plano_id', planoId!)
+        .order('valor_referencia', { ascending: false, nullsFirst: false })
+        .order('titulo');
+      if (error) throw error;
+      return data as PcaSugestao[];
+    },
+  });
+}
+
+/** Roda o cruzamento (pca_gerar_sugestoes): grava as pendentes novas e tira as que deixaram de valer. */
+export function useGerarSugestoesPca() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: async (planoId: string) => {
+      const { data, error } = await supabase.rpc('pca_gerar_sugestoes', { _plano_id: planoId });
+      if (error) throw error;
+      return data as unknown as ResultadoCruzamentoPca;
+    },
+    onSuccess: (r, planoId) => {
+      qc.invalidateQueries({ queryKey: [CHAVE, 'sugestoes', planoId] });
+      toast({
+        title: r.novas ? `${r.novas} sugestão(ões) nova(s)` : 'Nenhuma sugestão nova',
+        description: `${r.pendentes} pendente(s) para decidir.`,
+      });
+    },
+    onError: (e) => toast({ title: 'Não foi possível procurar o que falta', description: mensagemErro(e), variant: 'destructive' }),
+  });
+}
+
+/** Pede à IA (função pca-ia-sugestoes) a explicação e o termo de busca das pendentes ainda sem explicação. */
+export function useExplicarSugestoesPca() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: async (planoId: string) => {
+      const { data, error } = await supabase.functions.invoke('pca-ia-sugestoes', { body: { planoId } });
+      if (error) throw await erroDaFuncao(error, 'Não foi possível falar com a IA.');
+      return data as { explicadas: number; restantes: number };
+    },
+    onSuccess: (r, planoId) => {
+      qc.invalidateQueries({ queryKey: [CHAVE, 'sugestoes', planoId] });
+      toast({
+        title: r.explicadas ? `A IA explicou ${r.explicadas} sugestão(ões)` : 'Nada novo para a IA explicar',
+        description: r.restantes ? `${r.restantes} ficaram sem explicação; tente de novo.` : undefined,
+      });
+    },
+    onError: (e) => toast({ title: 'A IA não respondeu', description: mensagemErro(e), variant: 'destructive' }),
+  });
+}
+
+/** Descarta (com motivo) ou volta para pendente. */
+export function useDecidirSugestaoPca() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: async (d: { ids: string[]; situacao: 'descartada' | 'pendente'; motivo?: string }) => {
+      const { error } = await supabase
+        .from('pca_sugestoes')
+        .update({ situacao: d.situacao, motivo_descarte: d.situacao === 'descartada' ? d.motivo ?? null : null })
+        .in('id', d.ids);
+      if (error) throw error;
+    },
+    onSuccess: (_r, d) => {
+      qc.invalidateQueries({ queryKey: [CHAVE, 'sugestoes'] });
+      toast({ title: d.situacao === 'descartada' ? `${d.ids.length} sugestão(ões) descartada(s)` : 'Sugestão voltou para pendente' });
+    },
+    onError: (e) => toast({ title: 'Não foi possível registrar a decisão', description: mensagemErro(e), variant: 'destructive' }),
+  });
+}
+
+/** Aceita a sugestão: lança o item no PCA (origem sugestao_aceita) e liga a sugestão a ele. */
+export function useAceitarSugestaoPca(planoId: string | undefined) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: async ({ sugestaoId, item }: { sugestaoId: string; item: PcaItemInput }) => {
+      if (!planoId) throw new Error('PCA não carregado.');
+      const { id: _id, ...dados } = item;
+      if (dados.codigo_item) await chamarCatalogo<{ ok: boolean }>({ acao: 'gravar_item', codigoItem: dados.codigo_item });
+      const { data, error } = await supabase
+        .from('pca_itens')
+        .insert({ ...dados, plano_id: planoId, origem: 'sugestao_aceita' })
+        .select('id')
+        .single();
+      if (error) throw error;
+      const { error: e2 } = await supabase
+        .from('pca_sugestoes')
+        .update({ situacao: 'aceita', item_id: data.id })
+        .eq('id', sugestaoId);
+      if (e2) throw e2;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [CHAVE] });
+      toast({ title: 'Sugestão aceita: item lançado no PCA' });
+    },
+    onError: (e) => toast({ title: 'Não foi possível aceitar a sugestão', description: mensagemErro(e), variant: 'destructive' }),
+  });
+}

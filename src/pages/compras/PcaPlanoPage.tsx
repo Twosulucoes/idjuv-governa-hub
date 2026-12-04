@@ -1,7 +1,7 @@
 /**
  * PCA de um exercício: abas Itens (DFDs do SEI lançados por Compras), Orçamento (teto PLOA/QDD × planejado) e
- * Documentos (PDF e planilhas, inclusive a do PNCP). Sugestões e situação entram nas próximas entregas
- * (spec 2026-10-23-compras-gerador-pca-design.md).
+ * Sugestões (o que pode estar faltando, com a IA) e Documentos (PDF e planilhas, inclusive a do PNCP). A situação
+ * entra na entrega 4 (spec 2026-10-23-compras-gerador-pca-design.md).
  */
 
 import { Link, useParams } from "react-router-dom";
@@ -16,6 +16,7 @@ import { AtualizarCatalogoDialog } from "@/components/compras/pca/AtualizarCatal
 import { PcaItensTab } from "@/components/compras/pca/PcaItensTab";
 import { PcaOrcamentoTab } from "@/components/compras/pca/PcaOrcamentoTab";
 import { PcaDocumentosTab } from "@/components/compras/pca/PcaDocumentosTab";
+import { PcaSugestoesTab } from "@/components/compras/pca/PcaSugestoesTab";
 import { SITUACAO_PCA_LABEL, TOM_SITUACAO_PCA } from "@/components/compras/pca/rotulos";
 
 export default function PcaPlanoPage() {
@@ -56,6 +57,7 @@ export default function PcaPlanoPage() {
         <TabsList>
           <TabsTrigger value="itens">Itens</TabsTrigger>
           <TabsTrigger value="orcamento">Orçamento</TabsTrigger>
+          <TabsTrigger value="sugestoes">Sugestões</TabsTrigger>
           <TabsTrigger value="documentos">Documentos</TabsTrigger>
         </TabsList>
         <TabsContent value="itens" className="mt-4">
@@ -77,6 +79,9 @@ export default function PcaPlanoPage() {
             classificadores={classificadores.data}
             podeEditar={podeEditar}
           />
+        </TabsContent>
+        <TabsContent value="sugestoes" className="mt-4">
+          <PcaSugestoesTab plano={plano.data} classificadores={classificadores.data} podeEditar={podeEditar} />
         </TabsContent>
         <TabsContent value="documentos" className="mt-4">
           <PcaDocumentosTab plano={plano.data} itens={itens.data} tetos={tetos.data} classificadores={classificadores.data} />

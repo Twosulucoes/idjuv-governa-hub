@@ -26,12 +26,16 @@ interface CatalogoBuscaProps {
   aoEscolherItem: (codigoItem: number | null, descricao: string | null) => void;
   /** false = só o tipo de material (PDM), sem a escolha do item exato (ex.: classificar a reserva do processo). */
   comItemExato?: boolean;
+  /** Termo já digitado na busca ao abrir (ex.: o termo sugerido pela IA para a sugestão do PCA). */
+  termoInicial?: string;
 }
 
 const SEM_ITEM = "sem-item";
 
-export function CatalogoBusca({ tipo, escolha, aoEscolher, codigoItem, aoEscolherItem, comItemExato = true }: CatalogoBuscaProps) {
-  const [termo, setTermo] = useState("");
+export function CatalogoBusca({
+  tipo, escolha, aoEscolher, codigoItem, aoEscolherItem, comItemExato = true, termoInicial = "",
+}: CatalogoBuscaProps) {
+  const [termo, setTermo] = useState(termoInicial);
   const { data: resultados, isFetching, isError } = useBuscarCatalogo(termo, tipo);
   const itens = useItensDoPdm(tipo === "material" && comItemExato ? escolha?.codigo ?? null : null);
 

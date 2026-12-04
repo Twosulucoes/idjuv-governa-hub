@@ -2846,6 +2846,22 @@ ALTER TABLE ONLY public.pca_planos
 
 
 --
+-- Name: pca_sugestoes pca_sugestoes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pca_sugestoes
+    ADD CONSTRAINT pca_sugestoes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: pca_sugestoes pca_sugestoes_plano_chave_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pca_sugestoes
+    ADD CONSTRAINT pca_sugestoes_plano_chave_key UNIQUE (plano_id, chave);
+
+
+--
 -- Name: pca_tetos pca_tetos_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7735,6 +7751,13 @@ CREATE INDEX idx_pca_itens_plano ON public.pca_itens USING btree (plano_id, situ
 
 
 --
+-- Name: idx_pca_sugestoes_plano; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_pca_sugestoes_plano ON public.pca_sugestoes USING btree (plano_id, situacao);
+
+
+--
 -- Name: idx_pensoes_alimenticias_ativo; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -11211,6 +11234,13 @@ CREATE TRIGGER trg_pca_planos_carimbar BEFORE INSERT OR UPDATE ON public.pca_pla
 --
 
 CREATE TRIGGER trg_pca_planos_historico AFTER INSERT OR UPDATE ON public.pca_planos FOR EACH ROW EXECUTE FUNCTION public.pca_registrar_historico();
+
+
+--
+-- Name: pca_sugestoes trg_pca_sugestoes_carimbar; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_pca_sugestoes_carimbar BEFORE INSERT OR UPDATE ON public.pca_sugestoes FOR EACH ROW EXECUTE FUNCTION public.pca_sugestoes_carimbar();
 
 
 --
@@ -18676,6 +18706,22 @@ ALTER TABLE ONLY public.pca_itens
 
 
 --
+-- Name: pca_sugestoes pca_sugestoes_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pca_sugestoes
+    ADD CONSTRAINT pca_sugestoes_item_id_fkey FOREIGN KEY (item_id) REFERENCES public.pca_itens(id);
+
+
+--
+-- Name: pca_sugestoes pca_sugestoes_plano_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pca_sugestoes
+    ADD CONSTRAINT pca_sugestoes_plano_id_fkey FOREIGN KEY (plano_id) REFERENCES public.pca_planos(id);
+
+
+--
 -- Name: pca_tetos pca_tetos_acao_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -21561,6 +21607,12 @@ ALTER TABLE public.pca_itens ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.pca_planos ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: pca_sugestoes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.pca_sugestoes ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: pca_tetos; Type: ROW SECURITY; Schema: public; Owner: -
@@ -24935,6 +24987,13 @@ CREATE POLICY rls_insert ON public.pca_planos FOR INSERT TO authenticated WITH C
 
 
 --
+-- Name: pca_sugestoes rls_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_insert ON public.pca_sugestoes FOR INSERT TO authenticated WITH CHECK ((public.can_access_module(auth.uid(), 'compras'::text) AND public.has_permission_code(auth.uid(), 'compras.pca.editar'::text)));
+
+
+--
 -- Name: pca_tetos rls_insert; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -26858,6 +26917,13 @@ CREATE POLICY rls_select ON public.pca_planos FOR SELECT TO authenticated USING 
 
 
 --
+-- Name: pca_sugestoes rls_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_select ON public.pca_sugestoes FOR SELECT TO authenticated USING ((public.can_access_module(auth.uid(), 'compras'::text) AND (public.has_permission_code(auth.uid(), 'compras.pca.visualizar'::text) OR public.has_permission_code(auth.uid(), 'compras.pca.editar'::text))));
+
+
+--
 -- Name: pca_tetos rls_select; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -28669,6 +28735,13 @@ CREATE POLICY rls_update ON public.pca_itens FOR UPDATE TO authenticated USING (
 --
 
 CREATE POLICY rls_update ON public.pca_planos FOR UPDATE TO authenticated USING ((public.can_access_module(auth.uid(), 'compras'::text) AND public.has_permission_code(auth.uid(), 'compras.pca.editar'::text))) WITH CHECK ((public.can_access_module(auth.uid(), 'compras'::text) AND public.has_permission_code(auth.uid(), 'compras.pca.editar'::text)));
+
+
+--
+-- Name: pca_sugestoes rls_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rls_update ON public.pca_sugestoes FOR UPDATE TO authenticated USING ((public.can_access_module(auth.uid(), 'compras'::text) AND public.has_permission_code(auth.uid(), 'compras.pca.editar'::text))) WITH CHECK ((public.can_access_module(auth.uid(), 'compras'::text) AND public.has_permission_code(auth.uid(), 'compras.pca.editar'::text)));
 
 
 --
