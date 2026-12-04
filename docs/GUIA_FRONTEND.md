@@ -173,7 +173,8 @@ Toda leitura/escrita no Supabase passa por um hook `use<Coisa>` (React Query +
 - **Patrimônio**: `usePatrimonio` (com `CATEGORIAS_BEM`/`rotuloCategoriaBem`, os rótulos de categoria da lista e do
   painel, e `useEstatisticasUnidadesLocais` para o cartão do painel), `useTiposEspacoUnidade` (tipos de espaço das
   Unidades Locais: `useTiposEspacoUnidade`, `useSalvarTipoEspaco`, `useExcluirTipoEspaco` e `nomeTipoEspaco(unidade,
-  tipos)` para exibir o tipo; tela `/unidades/tipos-espaco`), `useCadastroLote`, `useCadastroBemSimplificado`,
+  tipos)` para exibir o tipo; `useNomeTipoEspacoDasUnidades()` dá o nome nos relatórios, que leem a view sem o tipo novo;
+  tela `/unidades/tipos-espaco`), `useCadastroLote`, `useCadastroBemSimplificado`,
   `useMovimentacaoLote`, `useAlmoxarifado`, `useColetaOffline`, `useTermosCessao` (termos de cessão da unidade
   local: registro da reserva aprovada e ciclo do SEI; a etapa e a validação ficam em `src/lib/registroSei.ts`, com
   os campos `CamposAtoSei` compartilhados com a designação). Inventário de

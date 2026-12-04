@@ -13,6 +13,8 @@ export interface UnidadeRelatorioData {
   codigo_unidade: string;
   nome_unidade: string;
   tipo_unidade: string;
+  /** Nome do tipo de espaço cadastrado; quando vem, aparece no lugar do tipo antigo. */
+  tipo_espaco_nome?: string | null;
   municipio: string;
   endereco_completo: string | null;
   status: string;
@@ -100,6 +102,8 @@ const STATUS_LABELS: Record<string, string> = STATUS_UNIDADE_LABELS;
 
 /** Rótulo do código, ou o próprio código se a lista não o conhece; vazio volta '' (o bloco imprime "—"). */
 const rotulo = (valor: string | null | undefined, labels: Record<string, string>): string => (valor ? labels[valor] || valor : '');
+/** Tipo da unidade: o tipo de espaço cadastrado, se veio; senão o rótulo do tipo antigo. */
+const tipoDa = (u: UnidadeRelatorioData): string => u.tipo_espaco_nome || rotulo(u.tipo_unidade, TIPO_LABELS);
 /** Contagem/valor numérico sem NaN: ausente vira 0. */
 const num = (v: number | null | undefined): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const inteiro = (v: number | null | undefined): string => num(v).toLocaleString('pt-BR');
@@ -147,7 +151,7 @@ interface ColunaLista extends ColunaTabela {
 const COLUNAS_LISTA: ColunaLista[] = [
   { chave: 'codigo', titulo: 'Código', peso: 15, valor: (u) => u.codigo_unidade },
   { chave: 'nome', titulo: 'Nome', peso: 27, valor: (u) => u.nome_unidade },
-  { chave: 'tipo', titulo: 'Tipo', peso: 21, valor: (u) => rotulo(u.tipo_unidade, TIPO_LABELS) },
+  { chave: 'tipo', titulo: 'Tipo', peso: 21, valor: (u) => tipoDa(u) },
   { chave: 'municipio', titulo: 'Município', peso: 21, valor: (u) => u.municipio },
   { chave: 'status', titulo: 'Status', peso: 23, valor: (u) => rotulo(u.status, STATUS_LABELS) },
   { chave: 'natureza', titulo: 'Natureza', peso: 18, valor: (u) => rotulo(u.natureza_uso, NATUREZA_LABELS) },
@@ -179,7 +183,7 @@ function fichaDaUnidade(u: UnidadeRelatorioData, campos: CamposRelatorio): Bloco
 
   const curtos: Campo[] = [];
   if (campos.codigo) curtos.push({ rotulo: 'Código', valor: u.codigo_unidade });
-  if (campos.tipo) curtos.push({ rotulo: 'Tipo', valor: rotulo(u.tipo_unidade, TIPO_LABELS) });
+  if (campos.tipo) curtos.push({ rotulo: 'Tipo', valor: tipoDa(u) });
   if (campos.status) curtos.push({ rotulo: 'Status', valor: rotulo(u.status, STATUS_LABELS) });
   if (campos.natureza) curtos.push({ rotulo: 'Natureza', valor: rotulo(u.natureza_uso, NATUREZA_LABELS) });
   if (campos.municipio) curtos.push({ rotulo: 'Município', valor: u.municipio });
@@ -292,7 +296,7 @@ function blocosResumo(unidades: UnidadeRelatorioData[]): Bloco[] {
       ],
     }),
     secao({ texto: 'Distribuição por tipo' }),
-    tabelaDistribuicao('Tipo', contarPor(unidades, (u) => rotulo(u.tipo_unidade, TIPO_LABELS) || 'Não informado'), total),
+    tabelaDistribuicao('Tipo', contarPor(unidades, (u) => tipoDa(u) || 'Não informado'), total),
     secao({ texto: 'Distribuição por município' }),
     tabelaDistribuicao('Município', contarPor(unidades, (u) => u.municipio || 'Não informado'), total),
   ];

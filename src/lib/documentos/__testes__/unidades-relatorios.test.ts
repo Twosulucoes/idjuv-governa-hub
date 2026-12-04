@@ -179,6 +179,17 @@ describe('relatório de unidades locais no motor único', () => {
     semLixo(texto);
   });
 
+  it('tipo de espaço cadastrado aparece no lugar do tipo antigo na lista e na distribuição', async () => {
+    const dados = rel(3, 'resumo');
+    dados.unidades = dados.unidades.map((u, i) => ({ ...u, tipo_unidade: 'outro', tipo_espaco_nome: i < 2 ? 'Campo de futebol' : null }));
+    const { texto } = await ler(relatorioUnidadesLocais, dados);
+    expect(texto).toContain('Campo de futebol');
+    expect(texto).toContain('Outro'); // a que não tem tipo cadastrado cai no rótulo antigo
+    const lista = await ler(relatorioUnidadesLocais, { ...dados, config: { ...dados.config, modo: 'lista' } });
+    expect(lista.texto).toContain('Campo de futebol');
+    semLixo(lista.texto);
+  });
+
   it('vazio e com números ausentes não imprime undefined/null/NaN em nenhum modo', async () => {
     const quebrada = { ...unidades(1)[0], total_patrimonio: null, patrimonio_valor_total: undefined, capacidade: null, natureza_uso: null,
       chefe_atual_nome: 'Fulano', chefe_atual_cargo: null, chefe_ato_numero: '1/2026', chefe_data_inicio: null } as unknown as UnidadeRelatorioData;

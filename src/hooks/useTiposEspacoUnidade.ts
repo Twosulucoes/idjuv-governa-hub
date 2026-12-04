@@ -3,6 +3,7 @@
  * Unidades Locais → Tipos de espaço (tabela unidades_locais_tipos_espaco, migração 20261125090000).
  * Ler: módulo Patrimônio; criar, editar e apagar: unidades.gerenciar (o banco também valida).
  */
+import { useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { TIPO_UNIDADE_LABELS, type TipoUnidadeLocal } from "@/types/unidadesLocais";
@@ -50,6 +51,29 @@ export function nomeTipoEspaco(
   if (tipo) return tipo.nome;
   const base = unidade.tipo_unidade as TipoUnidadeLocal | undefined;
   return (base && TIPO_UNIDADE_LABELS[base]) || base || "-";
+}
+
+/**
+ * Relatórios de Unidades Locais: a view v_relatorio_unidades_locais só traz o tipo antigo (tipo_unidade).
+ * Busca o tipo de espaço de cada unidade e devolve uma função que dá o nome cadastrado (Campo de futebol,
+ * Praça...), caindo no rótulo do tipo antigo enquanto carrega ou se a unidade não tiver tipo cadastrado.
+ */
+export function useNomeTipoEspacoDasUnidades() {
+  const { data: tipos } = useTiposEspacoUnidade();
+  const { data: vinculos } = useQuery({
+    queryKey: ["unidades-locais-tipo-espaco-por-unidade"],
+    queryFn: async (): Promise<Map<string, string | null>> => {
+      const { data, error } = await supabase.from("unidades_locais").select("id, tipo_espaco_id");
+      if (error) throw error;
+      return new Map((data ?? []).map((u) => [u.id, u.tipo_espaco_id]));
+    },
+    staleTime: 60 * 1000,
+  });
+  return useCallback(
+    (unidade: { id: string; tipo_unidade?: string | null }) =>
+      nomeTipoEspaco({ tipo_unidade: unidade.tipo_unidade, tipo_espaco_id: vinculos?.get(unidade.id) }, tipos),
+    [tipos, vinculos],
+  );
 }
 
 function mensagemErro(error: { code?: string; message: string }): string {

@@ -36,6 +36,7 @@
  // PDF Generators
  import { generateFichaUnidadeLocal, type FichaUnidadeLocalData } from '@/lib/pdfFichaUnidadeLocal';
  import { generateListagemUnidades, type UnidadeResumo } from '@/lib/pdfListagemUnidades';
+ import { useNomeTipoEspacoDasUnidades } from '@/hooks/useTiposEspacoUnidade';
  
  import {
    TIPO_UNIDADE_LABELS,
@@ -154,6 +155,8 @@
    const [unidades, setUnidades] = useState<UnidadeData[]>([]);
    const [loading, setLoading] = useState(true);
    const [generating, setGenerating] = useState<string | null>(null);
+   // Tipo de espaço cadastrado (Campo de futebol, Praça...), e não o tipo antigo da view.
+   const nomeTipo = useNomeTipoEspacoDasUnidades();
  
    // Filtros
    const [filters, setFilters] = useState<ReportFiltersState>({
@@ -189,11 +192,11 @@
    const filteredUnidades = useMemo(() => {
      return unidades.filter((u) => {
        if (filters.municipio !== 'all' && u.municipio !== filters.municipio) return false;
-       if (filters.tipo !== 'all' && u.tipo_unidade !== filters.tipo) return false;
+       if (filters.tipo !== 'all' && nomeTipo(u) !== filters.tipo) return false;
        if (filters.status !== 'all' && u.status !== filters.status) return false;
        return true;
      });
-   }, [unidades, filters]);
+   }, [unidades, filters, nomeTipo]);
  
    // Estatísticas resumidas
    const stats = useMemo(() => {
@@ -212,7 +215,7 @@
        const dados: UnidadeResumo[] = filteredUnidades.map((u) => ({
          codigo: u.codigo_unidade,
          nome: u.nome_unidade,
-         tipo: u.tipo_unidade,
+         tipo: nomeTipo(u),
          municipio: u.municipio,
          status: u.status,
          chefe: u.chefe_atual_nome || undefined,
@@ -252,7 +255,7 @@
          identificacao: {
            codigo: unidade.codigo_unidade,
            nome: unidade.nome_unidade,
-           tipo: unidade.tipo_unidade,
+           tipo: nomeTipo(unidade),
            status: unidade.status,
            diretoria: unidade.diretoria_vinculada || undefined,
            capacidade: unidade.capacidade || undefined,
@@ -312,7 +315,7 @@
        const dados: UnidadeResumo[] = pendencias.map((u) => ({
          codigo: u.codigo_unidade,
          nome: u.nome_unidade,
-         tipo: u.tipo_unidade,
+         tipo: nomeTipo(u),
          municipio: u.municipio,
          status: u.status,
          chefe: u.chefe_atual_nome || 'SEM RESPONSÁVEL',

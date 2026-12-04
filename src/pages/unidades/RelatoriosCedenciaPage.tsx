@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/table";
 import { KpiCard, PageHeader, StatusBadge } from "@/components/design-system";
 import { supabase } from "@/integrations/supabase/client";
+import { useNomeTipoEspacoDasUnidades } from "@/hooks/useTiposEspacoUnidade";
 import { toast } from "sonner";
 import { 
   Calendar,
@@ -85,6 +86,7 @@ interface EstatisticasGerais {
 function RelatoriosCedenciaContent() {
   const [loading, setLoading] = useState(true);
   const [relatorioUso, setRelatorioUso] = useState<RelatorioUsoUnidade[]>([]);
+  const nomeTipo = useNomeTipoEspacoDasUnidades();
   const [cedenciasAVencer, setCedenciasAVencer] = useState<CedenciaAVencer[]>([]);
   const [estatisticas, setEstatisticas] = useState<EstatisticasGerais | null>(null);
   const [filterMunicipio, setFilterMunicipio] = useState<string>("all");
@@ -465,7 +467,9 @@ function RelatoriosCedenciaContent() {
                           <TableCell className="font-medium">{item.nome_unidade}</TableCell>
                           <TableCell>{item.municipio}</TableCell>
                           <TableCell>
-                            <Badge variant="outline">{item.tipo_unidade}</Badge>
+                            <Badge variant="outline">
+                              {nomeTipo({ id: item.unidade_id, tipo_unidade: item.tipo_unidade })}
+                            </Badge>
                           </TableCell>
                           <TableCell className="text-center">{item.total_cedencias}</TableCell>
                           <TableCell className="text-center">
