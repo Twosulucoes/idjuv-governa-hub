@@ -28043,6 +28043,10 @@ export type Database = {
         Args: { _itens?: Json; _nota: Json }
         Returns: string
       }
+      contrato_ve_passagens: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       contratos_importar_planilha: {
         Args: { p_arquivo: Json; p_linhas: Json; p_simular?: boolean }
         Returns: Json

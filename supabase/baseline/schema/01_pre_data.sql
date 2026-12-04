@@ -3175,7 +3175,7 @@ BEGIN
     RAISE EXCEPTION 'A ligação não muda: desligue e ligue de novo.' USING ERRCODE = '22023';
   END IF;
   IF TG_OP = 'INSERT' AND NOT public.contrato_empenho_candidato(NEW.contrato_id, NEW.empenho_id) THEN
-    RAISE EXCEPTION 'Só se liga empenho do mesmo credor ou do mesmo processo do contrato.' USING ERRCODE = '22023';
+    RAISE EXCEPTION 'Só se liga empenho do mesmo credor ou do mesmo processo do contrato, de elemento que contrato paga (não diária nem pessoal).' USING ERRCODE = '22023';
   END IF;
   RETURN NEW;
 END;
@@ -3233,6 +3233,11 @@ BEGIN
             OR (NEW.valor_medido, NEW.valor_aprovado, NEW.periodo_inicio, NEW.periodo_fim)
                IS DISTINCT FROM (OLD.valor_medido, OLD.valor_aprovado, OLD.periodo_inicio, OLD.periodo_fim)) THEN
       RAISE EXCEPTION 'A medição já virou nota fiscal: cancele a nota antes de mudar a medição.' USING ERRCODE = '22023';
+    END IF;
+    IF NEW.status = 'aprovada' AND OLD.status = 'aprovada'
+       AND (NEW.valor_medido, NEW.valor_aprovado, NEW.periodo_inicio, NEW.periodo_fim)
+           IS DISTINCT FROM (OLD.valor_medido, OLD.valor_aprovado, OLD.periodo_inicio, OLD.periodo_fim) THEN
+      RAISE EXCEPTION 'Medição aprovada não muda de valor nem de período: volte para rascunho antes.' USING ERRCODE = '22023';
     END IF;
     IF NEW.status = 'aprovada' AND OLD.status IS DISTINCT FROM 'aprovada' THEN
       -- aprovado_por aponta para servidores: o servidor do perfil de quem aprova (vazio se o perfil não tem servidor)
@@ -3313,10 +3318,10 @@ BEGIN
         USING ERRCODE = '22023';
     END IF;
     IF OLD.situacao = 'paga'
-       AND ((NEW.numero, NEW.serie, NEW.data_emissao, NEW.valor, NEW.empenho_id)
-              IS DISTINCT FROM (OLD.numero, OLD.serie, OLD.data_emissao, OLD.valor, OLD.empenho_id)
+       AND ((NEW.numero, NEW.serie, NEW.data_emissao, NEW.valor, NEW.empenho_id, NEW.medicao_id)
+              IS DISTINCT FROM (OLD.numero, OLD.serie, OLD.data_emissao, OLD.valor, OLD.empenho_id, OLD.medicao_id)
             OR (NEW.situacao = 'paga' AND (NEW.ob_numero, NEW.pagamento_data) IS DISTINCT FROM (OLD.ob_numero, OLD.pagamento_data))) THEN
-      RAISE EXCEPTION 'Nota paga não muda de nº, data, valor, empenho nem OB: volte para liquidada antes.' USING ERRCODE = '22023';
+      RAISE EXCEPTION 'Nota paga não muda de nº, data, valor, empenho, medição nem OB: volte para liquidada antes.' USING ERRCODE = '22023';
     END IF;
     -- voltando, o registro do passo desfeito sai
     IF NEW.situacao = 'recebida' THEN
@@ -3400,7 +3405,10 @@ BEGIN
     FROM public.fin_empenho_documentos_fiplan d
     JOIN public.fin_empenhos e ON e.id = d.empenho_id
    WHERE d.tipo IN ('LIQ', 'NOB')
-     AND public.contrato_empenho_ligado(_contrato_id, d.empenho_id)
+     AND (EXISTS (SELECT 1 FROM public.contrato_empenhos l WHERE l.contrato_id = _contrato_id AND l.empenho_id = d.empenho_id)
+          OR (public.contrato_ve_passagens()
+              AND EXISTS (SELECT 1 FROM public.passagem_contrato_empenhos l
+                           WHERE l.contrato_id = _contrato_id AND l.empenho_id = d.empenho_id)))
    ORDER BY d.data DESC, d.numero
    LIMIT 500;
 END;
@@ -3421,16 +3429,19 @@ CREATE FUNCTION public.contrato_empenho_candidato(_contrato_id uuid, _empenho_id
       JOIN public.contratos c ON c.id = _contrato_id
       LEFT JOIN public.fornecedores f ON f.id = c.fornecedor_id
       LEFT JOIN public.fin_naturezas_despesa nd ON nd.id = e.natureza_despesa_id
+     CROSS JOIN LATERAL (SELECT coalesce(nullif(nd.elemento, ''),
+                                         substr(regexp_replace(coalesce(nd.codigo, ''), '[^0-9]', '', 'g'), 5, 2)) AS elemento) el
      WHERE e.id = _empenho_id
+       AND NOT EXISTS (SELECT 1 FROM public.fin_credores_servidores cs
+                        WHERE cs.credor_codigo = regexp_replace(coalesce(e.credor_codigo_fiplan, ''), '\D', '', 'g'))
        AND (e.contrato_id = c.id
-            OR (c.fornecedor_id IS NOT NULL AND e.fornecedor_id = c.fornecedor_id)
-            OR (nullif(regexp_replace(coalesce(f.codigo_credor_fiplan, ''), '\D', '', 'g'), '')
-                  = regexp_replace(coalesce(e.credor_codigo_fiplan, ''), '\D', '', 'g'))
-            OR (nullif(regexp_replace(coalesce(c.processo_sei, ''), '\D', '', 'g'), '')
-                  = regexp_replace(coalesce(e.processo_sei, ''), '\D', '', 'g'))
-            OR (c.controla_passagens
-                AND (nd.elemento = '33'
-                     OR substr(regexp_replace(coalesce(nd.codigo, ''), '[^0-9]', '', 'g'), 5, 2) = '33'))));
+            OR ((el.elemento IN ('30', '35', '37', '39', '40', '51', '52') OR (c.controla_passagens AND el.elemento = '33'))
+                AND ((c.fornecedor_id IS NOT NULL AND e.fornecedor_id = c.fornecedor_id)
+                     OR (nullif(regexp_replace(coalesce(f.codigo_credor_fiplan, ''), '\D', '', 'g'), '')
+                           = regexp_replace(coalesce(e.credor_codigo_fiplan, ''), '\D', '', 'g'))
+                     OR (nullif(regexp_replace(coalesce(c.processo_sei, ''), '\D', '', 'g'), '')
+                           = regexp_replace(coalesce(e.processo_sei, ''), '\D', '', 'g'))
+                     OR c.controla_passagens))));
 $$;
 
 
@@ -3492,7 +3503,8 @@ BEGIN
     SELECT l.empenho_id, bool_and(l.passagens) AS passagens
       FROM (SELECT ce.empenho_id, false AS passagens FROM public.contrato_empenhos ce WHERE ce.contrato_id = _contrato_id
             UNION ALL
-            SELECT pe.empenho_id, true FROM public.passagem_contrato_empenhos pe WHERE pe.contrato_id = _contrato_id) l
+            SELECT pe.empenho_id, true FROM public.passagem_contrato_empenhos pe
+             WHERE pe.contrato_id = _contrato_id AND public.contrato_ve_passagens()) l
      GROUP BY l.empenho_id
   )
   SELECT e.id, e.numero::text, e.exercicio, e.data_empenho, nd.codigo::text, coalesce(e.credor_nome, ''),
@@ -3502,6 +3514,25 @@ BEGIN
     JOIN public.fin_empenhos e ON e.id = lig.empenho_id
     LEFT JOIN public.fin_naturezas_despesa nd ON nd.id = e.natureza_despesa_id
    ORDER BY e.exercicio DESC, e.data_empenho DESC, e.numero;
+END;
+$$;
+
+
+--
+-- Name: contrato_medicoes_executado(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_medicoes_executado() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+BEGIN
+  IF NOT ((TG_OP <> 'INSERT' AND OLD.status IN ('aprovada', 'paga'))
+          OR (TG_OP <> 'DELETE' AND NEW.status IN ('aprovada', 'paga'))) THEN
+    RETURN NULL;
+  END IF;
+  PERFORM public.contrato_recalcular_executado(coalesce(NEW.contrato_id, OLD.contrato_id));
+  RETURN NULL;
 END;
 $$;
 
@@ -3576,6 +3607,10 @@ BEGIN
                     WHERE n.contrato_id = _contrato_id AND n.situacao IN ('liquidada', 'paga')), 0)
        + coalesce((SELECT sum(f.valor) FROM public.passagem_faturas f
                     WHERE f.contrato_id = _contrato_id AND f.situacao IN ('liquidada', 'paga')), 0)
+       + coalesce((SELECT sum(m.valor_aprovado) FROM public.medicoes_contrato m
+                    WHERE m.contrato_id = _contrato_id AND m.status IN ('aprovada', 'paga')
+                      AND NOT EXISTS (SELECT 1 FROM public.contrato_notas_fiscais n
+                                       WHERE n.medicao_id = m.id AND n.situacao IN ('liquidada', 'paga'))), 0)
     INTO v_exec;
   UPDATE public.contratos c
      SET valor_executado = v_exec,
@@ -3727,6 +3762,20 @@ BEGIN
    WHERE NOT EXISTS (SELECT 1 FROM public.contrato_nota_itens ni WHERE ni.nota_id = v_id AND ni.item_id = (i->>'item_id')::uuid);
   RETURN v_id;
 END;
+$$;
+
+
+--
+-- Name: contrato_ve_passagens(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_ve_passagens() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  SELECT coalesce(public.has_permission_code(auth.uid(), 'contratos.passagens.visualizar')
+                  OR public.has_permission_code(auth.uid(), 'contratos.passagens.editar')
+                  OR public.has_permission_code(auth.uid(), 'contratos.passagens.financeiro'), false);
 $$;
 
 
@@ -4202,6 +4251,24 @@ BEGIN
     NEW.renovacao_atualizada_em := CASE WHEN NEW.renovacao_providencia IS NULL THEN NULL ELSE now() END;
   ELSE
     NEW.renovacao_atualizada_em := OLD.renovacao_atualizada_em;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: contratos_travar_execucao(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contratos_travar_execucao() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+BEGIN
+  IF current_user IN ('authenticated', 'anon') THEN
+    NEW.valor_executado := CASE WHEN TG_OP = 'INSERT' THEN 0 ELSE OLD.valor_executado END;
+    NEW.saldo_contrato := NEW.valor_atual - coalesce(NEW.valor_executado, 0);
   END IF;
   RETURN NEW;
 END;
@@ -12425,6 +12492,23 @@ CREATE FUNCTION public.is_user_active(_user_id uuid DEFAULT auth.uid()) RETURNS 
     SET search_path TO 'public'
     AS $$
   SELECT COALESCE((SELECT is_active FROM public.profiles WHERE id = _user_id), false);
+$$;
+
+
+--
+-- Name: itens_contrato_travar_entregue(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.itens_contrato_travar_entregue() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+BEGIN
+  IF current_user IN ('authenticated', 'anon') THEN
+    NEW.quantidade_entregue := CASE WHEN TG_OP = 'INSERT' THEN 0 ELSE OLD.quantidade_entregue END;
+  END IF;
+  RETURN NEW;
+END;
 $$;
 
 

@@ -10871,6 +10871,13 @@ CREATE TRIGGER trg_contratos_preparar BEFORE INSERT OR UPDATE ON public.contrato
 
 
 --
+-- Name: contratos trg_contratos_travar_execucao; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_contratos_travar_execucao BEFORE INSERT OR UPDATE ON public.contratos FOR EACH ROW EXECUTE FUNCTION public.contratos_travar_execucao();
+
+
+--
 -- Name: datas_importantes trg_datas_importantes_autoria; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -11144,6 +11151,13 @@ CREATE TRIGGER trg_impedir_delecao_parametro BEFORE DELETE ON public.config_para
 
 
 --
+-- Name: itens_contrato trg_itens_contrato_travar_entregue; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_itens_contrato_travar_entregue BEFORE INSERT OR UPDATE ON public.itens_contrato FOR EACH ROW EXECUTE FUNCTION public.itens_contrato_travar_entregue();
+
+
+--
 -- Name: licencas_afastamentos trg_licenca_atualiza_situacao; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -11176,6 +11190,13 @@ CREATE TRIGGER trg_limite_publico BEFORE INSERT ON public.federacoes_esportivas 
 --
 
 CREATE TRIGGER trg_medicoes_contrato_conferir BEFORE INSERT OR DELETE OR UPDATE ON public.medicoes_contrato FOR EACH ROW EXECUTE FUNCTION public.contrato_conferir_medicao();
+
+
+--
+-- Name: medicoes_contrato trg_medicoes_contrato_executado; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_medicoes_contrato_executado AFTER INSERT OR DELETE OR UPDATE ON public.medicoes_contrato FOR EACH ROW EXECUTE FUNCTION public.contrato_medicoes_executado();
 
 
 --

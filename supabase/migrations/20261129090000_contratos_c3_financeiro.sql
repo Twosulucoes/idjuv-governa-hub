@@ -141,8 +141,11 @@ COMMENT ON TABLE public.medicoes_contrato IS
 -- ----------------------------------------------------------------------------
 -- 2. Quem pode o quê (funções de apoio)
 -- ----------------------------------------------------------------------------
--- Empenho que pode ser ligado ao contrato: já aponta para ele, é do mesmo credor (código do FIPLAN ou fornecedor),
--- é do mesmo processo SEI ou, no contrato da agência, é do elemento 33 (passagens e locomoção).
+-- Empenho que pode ser ligado ao contrato: já aponta para ele, ou é de elemento que contrato paga (30 material, 35
+-- consultoria, 37 locação de mão de obra, 39 serviços PJ, 40 TI, 51 obras, 52 equipamentos; 33 só no contrato da
+-- agência) E é do mesmo fornecedor, do mesmo código de credor do FIPLAN ou do mesmo processo SEI. Credor que é servidor
+-- (fin_credores_servidores) nunca entra: diárias e indenizações são dado pessoal do Financeiro e do RH, e o código de
+-- credor do fornecedor e o processo do contrato podem ser editados por quem tem o módulo.
 CREATE OR REPLACE FUNCTION public.contrato_empenho_candidato(_contrato_id uuid, _empenho_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -156,16 +159,19 @@ AS $$
       JOIN public.contratos c ON c.id = _contrato_id
       LEFT JOIN public.fornecedores f ON f.id = c.fornecedor_id
       LEFT JOIN public.fin_naturezas_despesa nd ON nd.id = e.natureza_despesa_id
+     CROSS JOIN LATERAL (SELECT coalesce(nullif(nd.elemento, ''),
+                                         substr(regexp_replace(coalesce(nd.codigo, ''), '[^0-9]', '', 'g'), 5, 2)) AS elemento) el
      WHERE e.id = _empenho_id
+       AND NOT EXISTS (SELECT 1 FROM public.fin_credores_servidores cs
+                        WHERE cs.credor_codigo = regexp_replace(coalesce(e.credor_codigo_fiplan, ''), '\D', '', 'g'))
        AND (e.contrato_id = c.id
-            OR (c.fornecedor_id IS NOT NULL AND e.fornecedor_id = c.fornecedor_id)
-            OR (nullif(regexp_replace(coalesce(f.codigo_credor_fiplan, ''), '\D', '', 'g'), '')
-                  = regexp_replace(coalesce(e.credor_codigo_fiplan, ''), '\D', '', 'g'))
-            OR (nullif(regexp_replace(coalesce(c.processo_sei, ''), '\D', '', 'g'), '')
-                  = regexp_replace(coalesce(e.processo_sei, ''), '\D', '', 'g'))
-            OR (c.controla_passagens
-                AND (nd.elemento = '33'
-                     OR substr(regexp_replace(coalesce(nd.codigo, ''), '[^0-9]', '', 'g'), 5, 2) = '33'))));
+            OR ((el.elemento IN ('30', '35', '37', '39', '40', '51', '52') OR (c.controla_passagens AND el.elemento = '33'))
+                AND ((c.fornecedor_id IS NOT NULL AND e.fornecedor_id = c.fornecedor_id)
+                     OR (nullif(regexp_replace(coalesce(f.codigo_credor_fiplan, ''), '\D', '', 'g'), '')
+                           = regexp_replace(coalesce(e.credor_codigo_fiplan, ''), '\D', '', 'g'))
+                     OR (nullif(regexp_replace(coalesce(c.processo_sei, ''), '\D', '', 'g'), '')
+                           = regexp_replace(coalesce(e.processo_sei, ''), '\D', '', 'g'))
+                     OR c.controla_passagens))));
 $$;
 REVOKE EXECUTE ON FUNCTION public.contrato_empenho_candidato(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
@@ -181,6 +187,20 @@ AS $$
       OR EXISTS (SELECT 1 FROM public.passagem_contrato_empenhos l WHERE l.contrato_id = _contrato_id AND l.empenho_id = _empenho_id);
 $$;
 REVOKE EXECUTE ON FUNCTION public.contrato_empenho_ligado(uuid, uuid) FROM PUBLIC, anon, authenticated;
+
+-- Quem chama vê os empenhos ligados pelas passagens (mesma regra de passagem_contrato_empenhos)
+CREATE OR REPLACE FUNCTION public.contrato_ve_passagens()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT coalesce(public.has_permission_code(auth.uid(), 'contratos.passagens.visualizar')
+                  OR public.has_permission_code(auth.uid(), 'contratos.passagens.editar')
+                  OR public.has_permission_code(auth.uid(), 'contratos.passagens.financeiro'), false);
+$$;
+REVOKE EXECUTE ON FUNCTION public.contrato_ve_passagens() FROM PUBLIC, anon, authenticated;
 
 -- ----------------------------------------------------------------------------
 -- 3. Regras de gravação
@@ -207,7 +227,7 @@ BEGIN
     RAISE EXCEPTION 'A ligação não muda: desligue e ligue de novo.' USING ERRCODE = '22023';
   END IF;
   IF TG_OP = 'INSERT' AND NOT public.contrato_empenho_candidato(NEW.contrato_id, NEW.empenho_id) THEN
-    RAISE EXCEPTION 'Só se liga empenho do mesmo credor ou do mesmo processo do contrato.' USING ERRCODE = '22023';
+    RAISE EXCEPTION 'Só se liga empenho do mesmo credor ou do mesmo processo do contrato, de elemento que contrato paga (não diária nem pessoal).' USING ERRCODE = '22023';
   END IF;
   RETURN NEW;
 END;
@@ -290,10 +310,10 @@ BEGIN
         USING ERRCODE = '22023';
     END IF;
     IF OLD.situacao = 'paga'
-       AND ((NEW.numero, NEW.serie, NEW.data_emissao, NEW.valor, NEW.empenho_id)
-              IS DISTINCT FROM (OLD.numero, OLD.serie, OLD.data_emissao, OLD.valor, OLD.empenho_id)
+       AND ((NEW.numero, NEW.serie, NEW.data_emissao, NEW.valor, NEW.empenho_id, NEW.medicao_id)
+              IS DISTINCT FROM (OLD.numero, OLD.serie, OLD.data_emissao, OLD.valor, OLD.empenho_id, OLD.medicao_id)
             OR (NEW.situacao = 'paga' AND (NEW.ob_numero, NEW.pagamento_data) IS DISTINCT FROM (OLD.ob_numero, OLD.pagamento_data))) THEN
-      RAISE EXCEPTION 'Nota paga não muda de nº, data, valor, empenho nem OB: volte para liquidada antes.' USING ERRCODE = '22023';
+      RAISE EXCEPTION 'Nota paga não muda de nº, data, valor, empenho, medição nem OB: volte para liquidada antes.' USING ERRCODE = '22023';
     END IF;
     -- voltando, o registro do passo desfeito sai
     IF NEW.situacao = 'recebida' THEN
@@ -420,6 +440,11 @@ BEGIN
                IS DISTINCT FROM (OLD.valor_medido, OLD.valor_aprovado, OLD.periodo_inicio, OLD.periodo_fim)) THEN
       RAISE EXCEPTION 'A medição já virou nota fiscal: cancele a nota antes de mudar a medição.' USING ERRCODE = '22023';
     END IF;
+    IF NEW.status = 'aprovada' AND OLD.status = 'aprovada'
+       AND (NEW.valor_medido, NEW.valor_aprovado, NEW.periodo_inicio, NEW.periodo_fim)
+           IS DISTINCT FROM (OLD.valor_medido, OLD.valor_aprovado, OLD.periodo_inicio, OLD.periodo_fim) THEN
+      RAISE EXCEPTION 'Medição aprovada não muda de valor nem de período: volte para rascunho antes.' USING ERRCODE = '22023';
+    END IF;
     IF NEW.status = 'aprovada' AND OLD.status IS DISTINCT FROM 'aprovada' THEN
       -- aprovado_por aponta para servidores: o servidor do perfil de quem aprova (vazio se o perfil não tem servidor)
       NEW.aprovado_por := (SELECT p.servidor_id FROM public.profiles p WHERE p.id = auth.uid());
@@ -454,7 +479,9 @@ CREATE TRIGGER trg_medicoes_contrato_conferir BEFORE INSERT OR UPDATE OR DELETE 
 -- ----------------------------------------------------------------------------
 -- 4. Executado, saldo e quantidade entregue
 -- ----------------------------------------------------------------------------
--- Executado = notas liquidadas e pagas + faturas das passagens liquidadas e pagas. A atualização do contrato roda
+-- Executado = notas liquidadas e pagas + faturas das passagens liquidadas e pagas + medições aprovadas (ou pagas, do
+-- tempo sem tela) que ainda não têm nota liquidada ou paga (o serviço medido e aprovado já foi executado; quando a nota
+-- dela é liquidada, conta a nota e não a medição). A atualização do contrato roda
 -- dentro de gatilho (pg_trigger_depth > 1): contratos_conferir_permissao deixa passar e contratos_preparar não mexe
 -- no saldo (só quando o valor atual muda), por isso o saldo vai junto.
 CREATE OR REPLACE FUNCTION public.contrato_recalcular_executado(_contrato_id uuid)
@@ -470,6 +497,10 @@ BEGIN
                     WHERE n.contrato_id = _contrato_id AND n.situacao IN ('liquidada', 'paga')), 0)
        + coalesce((SELECT sum(f.valor) FROM public.passagem_faturas f
                     WHERE f.contrato_id = _contrato_id AND f.situacao IN ('liquidada', 'paga')), 0)
+       + coalesce((SELECT sum(m.valor_aprovado) FROM public.medicoes_contrato m
+                    WHERE m.contrato_id = _contrato_id AND m.status IN ('aprovada', 'paga')
+                      AND NOT EXISTS (SELECT 1 FROM public.contrato_notas_fiscais n
+                                       WHERE n.medicao_id = m.id AND n.situacao IN ('liquidada', 'paga'))), 0)
     INTO v_exec;
   UPDATE public.contratos c
      SET valor_executado = v_exec,
@@ -508,9 +539,67 @@ DROP TRIGGER IF EXISTS trg_passagem_faturas_executado ON public.passagem_faturas
 CREATE TRIGGER trg_passagem_faturas_executado AFTER INSERT OR UPDATE OR DELETE ON public.passagem_faturas
   FOR EACH ROW EXECUTE FUNCTION public.contrato_recalcular_executado_gatilho();
 
--- As medições deixam de somar no executado (a nota gerada da medição soma)
+-- A medição aprovada soma pelo mesmo recálculo (o gatilho antigo, só de medições, sai)
 DROP TRIGGER IF EXISTS trg_atualizar_saldo_contrato ON public.medicoes_contrato;
 DROP FUNCTION IF EXISTS public.atualizar_saldo_contrato();
+
+CREATE OR REPLACE FUNCTION public.contrato_medicoes_executado()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT ((TG_OP <> 'INSERT' AND OLD.status IN ('aprovada', 'paga'))
+          OR (TG_OP <> 'DELETE' AND NEW.status IN ('aprovada', 'paga'))) THEN
+    RETURN NULL;
+  END IF;
+  PERFORM public.contrato_recalcular_executado(coalesce(NEW.contrato_id, OLD.contrato_id));
+  RETURN NULL;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.contrato_medicoes_executado() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS trg_medicoes_contrato_executado ON public.medicoes_contrato;
+CREATE TRIGGER trg_medicoes_contrato_executado AFTER INSERT OR UPDATE OR DELETE ON public.medicoes_contrato
+  FOR EACH ROW EXECUTE FUNCTION public.contrato_medicoes_executado();
+
+-- I1 da revisão: valor executado, saldo e quantidade entregue não se gravam pela API (só os recálculos do banco, que
+-- rodam como dono, e a carga das migrações). SECURITY INVOKER de propósito: current_user é o papel de quem grava.
+CREATE OR REPLACE FUNCTION public.contratos_travar_execucao()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  IF current_user IN ('authenticated', 'anon') THEN
+    NEW.valor_executado := CASE WHEN TG_OP = 'INSERT' THEN 0 ELSE OLD.valor_executado END;
+    NEW.saldo_contrato := NEW.valor_atual - coalesce(NEW.valor_executado, 0);
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.contratos_travar_execucao() FROM PUBLIC, anon, authenticated;
+-- roda depois de trg_contratos_preparar (ordem alfabética), que já calculou o valor atual
+DROP TRIGGER IF EXISTS trg_contratos_travar_execucao ON public.contratos;
+CREATE TRIGGER trg_contratos_travar_execucao BEFORE INSERT OR UPDATE ON public.contratos
+  FOR EACH ROW EXECUTE FUNCTION public.contratos_travar_execucao();
+
+CREATE OR REPLACE FUNCTION public.itens_contrato_travar_entregue()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  IF current_user IN ('authenticated', 'anon') THEN
+    NEW.quantidade_entregue := CASE WHEN TG_OP = 'INSERT' THEN 0 ELSE OLD.quantidade_entregue END;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.itens_contrato_travar_entregue() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS trg_itens_contrato_travar_entregue ON public.itens_contrato;
+CREATE TRIGGER trg_itens_contrato_travar_entregue BEFORE INSERT OR UPDATE ON public.itens_contrato
+  FOR EACH ROW EXECUTE FUNCTION public.itens_contrato_travar_entregue();
 
 -- Quantidade entregue do item = soma das notas não canceladas
 CREATE OR REPLACE FUNCTION public.contrato_recalcular_item(_item_id uuid)
@@ -677,7 +766,8 @@ BEGIN
     SELECT l.empenho_id, bool_and(l.passagens) AS passagens
       FROM (SELECT ce.empenho_id, false AS passagens FROM public.contrato_empenhos ce WHERE ce.contrato_id = _contrato_id
             UNION ALL
-            SELECT pe.empenho_id, true FROM public.passagem_contrato_empenhos pe WHERE pe.contrato_id = _contrato_id) l
+            SELECT pe.empenho_id, true FROM public.passagem_contrato_empenhos pe
+             WHERE pe.contrato_id = _contrato_id AND public.contrato_ve_passagens()) l
      GROUP BY l.empenho_id
   )
   SELECT e.id, e.numero::text, e.exercicio, e.data_empenho, nd.codigo::text, coalesce(e.credor_nome, ''),
@@ -758,7 +848,10 @@ BEGIN
     FROM public.fin_empenho_documentos_fiplan d
     JOIN public.fin_empenhos e ON e.id = d.empenho_id
    WHERE d.tipo IN ('LIQ', 'NOB')
-     AND public.contrato_empenho_ligado(_contrato_id, d.empenho_id)
+     AND (EXISTS (SELECT 1 FROM public.contrato_empenhos l WHERE l.contrato_id = _contrato_id AND l.empenho_id = d.empenho_id)
+          OR (public.contrato_ve_passagens()
+              AND EXISTS (SELECT 1 FROM public.passagem_contrato_empenhos l
+                           WHERE l.contrato_id = _contrato_id AND l.empenho_id = d.empenho_id)))
    ORDER BY d.data DESC, d.numero
    LIMIT 500;
 END;
@@ -794,19 +887,33 @@ UPDATE public.user_modules
 -- ----------------------------------------------------------------------------
 -- 8. Carga: executado recalculado pelas notas e faturas
 -- ----------------------------------------------------------------------------
+-- Só os contratos que têm nota, fatura das passagens ou medição aprovada são recalculados; o executado digitado antes,
+-- sem nenhuma dessas fontes, fica como está até a primeira nota (a migração conta os dois casos).
 DO $$
 DECLARE
   v_mudou int;
+  v_manual int;
   r record;
 BEGIN
-  SELECT count(*) INTO v_mudou
+  SELECT count(*) INTO v_manual
     FROM public.contratos c
-   WHERE c.valor_executado IS DISTINCT FROM coalesce((SELECT sum(f.valor) FROM public.passagem_faturas f
-                                                       WHERE f.contrato_id = c.id AND f.situacao IN ('liquidada', 'paga')), 0);
-  FOR r IN SELECT c.id FROM public.contratos c LOOP
+   WHERE coalesce(c.valor_executado, 0) <> 0
+     AND NOT EXISTS (SELECT 1 FROM public.passagem_faturas f WHERE f.contrato_id = c.id AND f.situacao IN ('liquidada', 'paga'))
+     AND NOT EXISTS (SELECT 1 FROM public.medicoes_contrato m WHERE m.contrato_id = c.id AND m.status IN ('aprovada', 'paga'))
+     AND NOT EXISTS (SELECT 1 FROM public.contrato_notas_fiscais n WHERE n.contrato_id = c.id);
+  v_mudou := 0;
+  FOR r IN
+    SELECT c.id, c.valor_executado FROM public.contratos c
+     WHERE EXISTS (SELECT 1 FROM public.passagem_faturas f WHERE f.contrato_id = c.id AND f.situacao IN ('liquidada', 'paga'))
+        OR EXISTS (SELECT 1 FROM public.medicoes_contrato m WHERE m.contrato_id = c.id AND m.status IN ('aprovada', 'paga'))
+        OR EXISTS (SELECT 1 FROM public.contrato_notas_fiscais n WHERE n.contrato_id = c.id)
+  LOOP
     PERFORM public.contrato_recalcular_executado(r.id);
+    IF (SELECT c.valor_executado FROM public.contratos c WHERE c.id = r.id) IS DISTINCT FROM r.valor_executado THEN
+      v_mudou := v_mudou + 1;
+    END IF;
   END LOOP;
-  RAISE NOTICE 'C3: % contrato(s) tiveram o valor executado recalculado pelas notas e faturas.', v_mudou;
+  RAISE NOTICE 'C3: % contrato(s) com executado recalculado; % com executado digitado sem nota, fatura ou medição (mantido).', v_mudou, v_manual;
 END;
 $$;
 
