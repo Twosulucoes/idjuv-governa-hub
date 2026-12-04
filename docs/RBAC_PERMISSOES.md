@@ -1086,6 +1086,26 @@ corrigir e apagar pedem `contratos.editar` (designar gestor e incluir item conti
 - Os botões (Registrar alteração, Corrigir, Apagar, Registrar retomada, Providência) só aparecem com `editar`, mas
   quem decide é o banco.
 
+### Contratos: execução financeira (C3)
+
+Migração `20261129090000_contratos_c3_financeiro.sql` ([BANCO_DE_DADOS.md](./BANCO_DE_DADOS.md#compras-licitações-e-contratos)).
+Permissão nova `contratos.financeiro` ("Financeiro dos contratos"), dada pela migração a quem já tinha
+`contratos.passagens.financeiro`. Decisão do dono em 04/12/2026: a DiCOF e o NuAC registram o atesto (o fiscal assina no
+SEI); o próprio fiscal lançando o atesto fica para a C4.
+
+| Ação | Permissão | Onde é cobrada |
+|---|---|---|
+| Ver as abas Notas fiscais, Empenhos e Medições e o saldo | módulo `compras` ou `contratos` (RLS); a ficha pede o módulo `contratos` **e** `contratos.visualizar`, `criar` ou `editar` | RLS de SELECT; `contrato_empenhos_resumo` e `contrato_documentos_fiplan` conferem o módulo; `ProtectedRoute` de `/contratos/:id` |
+| Lançar, corrigir, atestar, liquidar, pagar, cancelar e apagar nota (só recebida se apaga) | `contratos.financeiro` | RLS de `contrato_notas_fiscais` e `contrato_nota_itens`; fluxo e travas no gatilho `contrato_conferir_nota` |
+| Ligar e desligar empenho | `contratos.financeiro` | RLS de `contrato_empenhos`; só candidato (mesmo credor ou processo) no gatilho |
+| Listar empenhos candidatos | módulo **e** `contratos.financeiro` | `contrato_empenhos_candidatos` (SECURITY DEFINER, só nº, exercício, natureza, credor, processo e valores) |
+| Lançar e aprovar medição | `contratos.financeiro` ou `contratos.editar` | RLS de `medicoes_contrato` (antes bastava o módulo) |
+| Apagar medição (só rascunho) | `contratos.financeiro` | RLS de DELETE e gatilho `contrato_conferir_medicao` |
+
+- O valor executado e o saldo do contrato são do banco (`contrato_recalcular_executado`, SECURITY DEFINER): ninguém os
+  grava pela tela.
+- Os botões só aparecem com a permissão, mas quem decide é o banco.
+
 ### Gabinete: passagens aéreas
 
 Desde a migração `20261110120000_passagens_gabinete.sql` as passagens são do **Gabinete da Presidência**: as telas

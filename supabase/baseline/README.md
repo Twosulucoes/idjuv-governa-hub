@@ -360,6 +360,14 @@ migração apaga depois de copiar as linhas; entra `contrato_alteracoes` na clas
 com um apostilamento e uma rescisão, e o valor e o fim atuais deixaram de ser acertados à mão). Testes no bloco
 "Contratos C2" de `scripts/db/testar-rls.sql` (com os gatilhos ligados).
 
+A migração `20261129090000_contratos_c3_financeiro.sql` (contratos, entrega C3) entrou no schema regenerado, no
+catálogo (`contratos.financeiro` e os papéis que a recebem), no `rls/mapa.csv` (`contrato_notas_fiscais`,
+`contrato_nota_itens` e `contrato_empenhos` na classe `permissao` com `escrita=contratos.financeiro`;
+`medicoes_contrato` passa de `modulo` a `permissao`), no `overlay/40_privilegios.sql` (gatilhos e funções internas sem
+EXECUTE; `contrato_salvar_nota` e as leituras estreitas só para `authenticated`) e nos dados de demonstração
+(`dados-demo/04_compras_processos.sql`: medições entram no estado final com o gatilho desligado e as aprovadas e pagas
+viram notas). Testes no bloco "Contratos C3" de `scripts/db/testar-rls.sql` (com os gatilhos ligados).
+
 A migração `20261103090000_contratos_passagens_faturas.sql` (passagens aéreas, entrega 3) entrou no schema regenerado
 (`01_pre_data.sql` e `03_post_data.sql`), no catálogo (`02_dados_catalogo.sql`: só a linha de
 `contratos.passagens.financeiro` e as concessões aos papéis, copiadas da regeneração), no `rls/mapa.csv`

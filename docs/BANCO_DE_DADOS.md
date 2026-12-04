@@ -1714,6 +1714,48 @@ documento.
   Contratos; registrar, corrigir e apagar pedem `contratos.editar`. Testes no bloco "Contratos C2" de
   `scripts/db/testar-rls.sql`.
 
+**Contratos C3: execução financeira (migração `20261129090000_contratos_c3_financeiro.sql`).** Spec
+[2026-10-27-contratos-gestao-completa-design.md](./superpowers/specs/2026-10-27-contratos-gestao-completa-design.md)
+(§4, C3) e plano [2026-12-04-contratos-c3-execucao-financeira.md](./superpowers/plans/2026-12-04-contratos-c3-execucao-financeira.md).
+O atesto é assinado no SEI e a liquidação e o pagamento são do FIPLAN; aqui fica o registro.
+- `contrato_notas_fiscais`: nota do contratado (`numero`, `serie`, `data_emissao`, `data_recebimento`, `valor`,
+  período, `descricao`, `processo_sei_pagamento`), o empenho que paga (`empenho_id`) e a medição de origem
+  (`medicao_id`). `situacao` recebida → atestada (`atesto_data` e `atesto_documento_sei`) → liquidada
+  (`liquidacao_data`, `liquidacao_numero` opcional) → paga (`pagamento_data` e `ob_numero`) ou cancelada (com
+  `cancelamento_motivo`); CHECKs amarram os campos de cada passo. Nº e série únicos no contrato fora das canceladas;
+  uma medição vira uma nota só. Gatilho `contrato_conferir_nota` (SECURITY DEFINER): nota só em contrato assinado e
+  nasce recebida; anda um passo por vez (volta um, cancela antes de paga, paga só volta a liquidada, e voltar limpa o
+  registro do passo desfeito); paga não muda nº, série, data, valor, empenho nem OB; só recebida se apaga (`42501`);
+  liquidar pede empenho, e o empenho precisa estar ligado ao contrato; a medição precisa estar aprovada e ser do mesmo
+  contrato (`22023`). Trilha em `audit_log_licitacoes`.
+- `contrato_nota_itens`: quantas unidades de cada item do contrato a nota cobra (`quantidade`, `valor`); o item é do
+  mesmo contrato e nota paga ou cancelada não muda de itens. `itens_contrato.quantidade_entregue` passa a ser a soma das
+  notas não canceladas (recalculada só nos itens que entram em nota).
+- `contrato_empenhos`: empenhos do FIP 614 ligados ao contrato. Só se liga candidato (`contrato_empenho_candidato`):
+  empenho que já aponta para o contrato, do mesmo fornecedor ou código de credor do FIPLAN, do mesmo processo SEI ou,
+  no contrato da agência, do elemento 33. Empenho que paga nota não se desliga. O contrato da agência continua com
+  `passagem_contrato_empenhos` (Gabinete); as leituras somam as duas ligações (`contrato_empenho_ligado`).
+- `medicoes_contrato` (já existia, sem tela): nº automático por contrato (o cliente manda 0), índice único
+  (contrato, nº), `updated_at`/`updated_by`; gatilho `contrato_conferir_medicao`: nasce em rascunho em contrato
+  assinado; rascunho → aprovada (pede `valor_aprovado`; `data_aprovacao` e `aprovado_por` = servidor do perfil, pelo
+  banco) ou rejeitada (pede motivo), e de volta a rascunho; só rascunho se apaga; a que virou nota não muda.
+- Valor executado: `contrato_recalcular_executado` (SECURITY DEFINER) soma as notas liquidadas e pagas e as faturas
+  das passagens liquidadas e pagas, e grava `valor_executado` e `saldo_contrato` (= valor atual − executado). Roda nos
+  gatilhos de `contrato_notas_fiscais` e `passagem_faturas` quando algo entra, sai ou muda de valor entre as liquidadas
+  e pagas. O gatilho antigo `atualizar_saldo_contrato` (executado pelas medições) saiu; a migração recalculou todos os
+  contratos e avisa quantos mudaram.
+- `contrato_salvar_nota(_nota, _itens)` (SECURITY INVOKER): grava a nota e os itens numa transação.
+- Leituras estreitas (SECURITY DEFINER; `fin_empenhos` e `fin_empenho_documentos_fiplan` seguem do Financeiro):
+  `contrato_empenhos_resumo` (empenhos ligados com empenhado, anulado, liquidado e pago do último FIP 614; módulo
+  Compras ou Contratos), `contrato_empenhos_candidatos` (só com `contratos.financeiro`; até 300, do exercício pedido
+  mais os ligados) e `contrato_documentos_fiplan` (LIQ e NOB dos empenhos ligados, para escolher a OB).
+- Permissão nova `contratos.financeiro`, dada a quem já tinha `contratos.passagens.financeiro` (papéis, avulsas e o
+  módulo Contratos).
+- RLS (classe `permissao`, decisão do dono em 04/12/2026): `contrato_notas_fiscais`, `contrato_nota_itens` e
+  `contrato_empenhos` são lidas com o módulo Compras ou Contratos; gravar e apagar pedem `contratos.financeiro`.
+  `medicoes_contrato` passa da classe `modulo` para `permissao`: gravar com `contratos.financeiro` ou `contratos.editar`,
+  apagar com `contratos.financeiro`. Testes no bloco "Contratos C3" de `scripts/db/testar-rls.sql`.
+
 ### Processos administrativos (workflow)
 `processos_administrativos`, `movimentacoes_processo`, `documentos_processo`,
 `despachos`, `encaminhamentos`, `pareceres_tecnicos`, `prazos_processo`,

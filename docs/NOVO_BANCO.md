@@ -299,6 +299,12 @@ exige superusuário e que ninguém esteja conectado ao banco de origem.
   EXECUTE; `contratos_meus_vencimentos` só para `authenticated`) e dados de demonstração refeitos em
   `contrato_alteracoes` (os valores e fins atuais saem delas); testes no bloco "Contratos C2" de
   `scripts/db/testar-rls.sql` ([detalhe](./BANCO_DE_DADOS.md)).
+- Os contratos, entrega C3 (migração `20261129090000`), entraram no mapa (`contrato_notas_fiscais`, `contrato_nota_itens`
+  e `contrato_empenhos` na classe `permissao`, gravar com `contratos.financeiro`; `medicoes_contrato` passou de `modulo`
+  para `permissao`); schema regenerado, catálogo com a permissão `contratos.financeiro` (e os papéis admin e manager),
+  `overlay/40_privilegios.sql` (gatilhos sem EXECUTE; RPCs só para `authenticated`) e dados de demonstração (as
+  medições aprovadas e pagas viraram notas liquidadas e pagas; o executado sai delas); testes no bloco "Contratos C3"
+  de `scripts/db/testar-rls.sql` ([detalhe](./BANCO_DE_DADOS.md)).
 - As passagens aéreas, entrega 3 (migração `20261103090000`), entraram no mapa (`passagem_faturas`,
   `passagem_fatura_itens` e `passagem_contrato_empenhos`, classe `permissao` com escrita e exclusão por
   `contratos.passagens.financeiro` e leitura por `visualizar`, `editar` ou `financeiro`), no schema regenerado, no
