@@ -79,7 +79,7 @@ Redirecionamento: só `Navigate`, sem `PublicPageGuard`. Curinga: `path="*"`. P�
 | Enums (baseline) | 108 |
 | Policies (`CREATE POLICY` em `supabase/baseline/**/*.sql`) | 2118 |
 | Linhas de `supabase/baseline/rls/mapa.csv` | 301 |
-| Edge Functions (`supabase/functions`, sem `_shared`/`main`) | 14 |
+| Edge Functions (`supabase/functions`, sem `_shared`/`main`) | 15 |
 
 Tabelas, views, funções e enums vêm de `supabase/baseline/schema/01_pre_data.sql`.
 

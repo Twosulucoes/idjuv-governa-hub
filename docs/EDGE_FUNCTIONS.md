@@ -33,6 +33,7 @@ Aposentada no P06 (2026-10-15): `backup-offsite` (backup antigo em JSON para out
 | `pesquisa-precos` | Pesquisa de preços de Compras: lê os preços praticados do Compras.gov.br (módulo Pesquisa de Preço da API de dados abertos) pelo código do CATMAT/CATSER e os resultados homologados do PNCP, de uma compra ou pela busca por nome. Só leitura, sem service role: a tela grava os preços escolhidos. Exige o módulo `compras` e a permissão da pesquisa de preços (ver abaixo). |
 | `bb-api` | APIs de leitura do Banco do Brasil: `status` da conexão, `extrato` (API Extratos v2, grava em `fin_extrato_lancamentos`) e `validar-conta` (API Validação de Contas v1). Exige o módulo `financeiro` e `pagamento.conciliar` (ver abaixo). |
 | `transferegov-atualizar` | Botão "Atualizar agora" de Financeiro → Convênios federais: pede ao GitHub uma rodada da rotina do Transferegov. Exige sessão, o módulo `financeiro` e `financeiro.convenios.visualizar`; uma rodada por vez e 5 minutos entre pedidos (ver abaixo). |
+| `processos-prazos-email` | E-mail diário dos prazos dos processos de contratação (P3b): chamada pela rotina `.github/workflows/processos-prazos-email.yml`, manda ao servidor responsável um e-mail com os prazos em dia de aviso ou que vencem hoje. Não é chamada pelo navegador: exige o segredo `ROTINAS_TOKEN` (ver abaixo). |
 | `transferegov` | Recebe da rotina diária do GitHub Actions o que o Transferegov tem do CNPJ da instituição e troca o espelho `fin_tg_*` pela RPC `fin_tg_carregar`. Não é chamada pelo navegador: exige o segredo `TRANSFEREGOV_TOKEN` (ver abaixo). |
 
 ### Envio de e-mail e WhatsApp (`_shared/envio`)
@@ -153,6 +154,35 @@ comparado em tempo constante (`supabase/functions/transferegov/token.ts`, com te
   vira `422` com a mensagem dela. Corpo acima de 10 MB: `413`. O log só tem contagens.
 
 Configuração: [INTEGRACOES_EXTERNAS.md](./INTEGRACOES_EXTERNAS.md) §4.5.
+
+### Prazos de processos por e-mail (`processos-prazos-email`)
+
+Rotina agendada (P3b dos Processos SEI): `.github/workflows/processos-prazos-email.yml` chama a função todo dia às
+11:00 UTC (07:00 em Boa Vista) e à mão, com a opção "simular" (só conta). Só `POST`; sem CORS. A rotina manda a chave
+anon como `Bearer` e o segredo no cabeçalho `x-rotina-token`, comparado em tempo constante
+(`supabase/functions/_shared/token.ts`, o mesmo do `transferegov`). Sem `ROTINAS_TOKEN` no `.env` das funções, ou com
+menos de 32 caracteres, a função recusa tudo (`401`).
+
+A função lê, com a service role, os prazos em aberto ou remarcados (`processo_prazos`) de processos que não estão
+encerrados nem cancelados e escolhe os que vencem hoje ou estão num dos dias de aviso do prazo (`avisos_dias`). Junta
+por servidor responsável e manda **um** e-mail por pessoa (o institucional; sem ele, o pessoal), pela configuração de
+Administração › Envio de e-mail e WhatsApp (`_shared/envio`). Prazo de setor, servidor sem e-mail válido ou inativo
+ficam de fora e só entram na contagem. Cada envio fica em `envios_log` (`origem_modulo = processos_prazos`,
+`origem_id` = servidor); quem já recebeu no dia não recebe de novo, então rodar duas vezes não duplica. Teto de 300
+e-mails por execução. A resposta (e o log público do Actions) só tem contagens. Sem envio configurado, nada sai e o
+job avisa. Opcional `APP_URL` (só `https`) no `.env` das funções: com ele, o número do processo vira link para a aba
+Prazos da ficha. Regras e texto do e-mail em `supabase/functions/processos-prazos-email/regras.ts` (testes vitest).
+
+Configurar (uma vez; nenhum valor vai para o chat, o repositório ou esta doc):
+
+1. Gere um valor aleatório de 32 caracteres ou mais (`openssl rand -hex 32` na VPS).
+2. VPS: no `.env` do docker compose do Supabase, `ROTINAS_TOKEN=<o valor>` e, se quiser o link,
+   `APP_URL=<endereço do sistema>`; se o serviço `functions` lista as variáveis uma a uma, acrescente
+   `ROTINAS_TOKEN: ${ROTINAS_TOKEN}` e `APP_URL: ${APP_URL}`. Depois `docker compose up -d functions`.
+3. GitHub: Settings → Environments → New environment `rotinas` → em Deployment branches, só `main` (assim uma branch
+   com o workflow alterado não lê o segredo) → secret `ROTINAS_TOKEN` com o mesmo valor. O segredo é só desta
+   rotina por enquanto; uma rotina nova pode ganhar o seu.
+4. Actions → "Prazos de processos (e-mail diário)" → Run workflow com "simular" marcado; depois sem.
 
 ### Atualizar agora (`transferegov-atualizar`)
 
