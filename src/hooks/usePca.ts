@@ -504,7 +504,11 @@ export function useAceitarSugestaoPca(planoId: string | undefined) {
         .from('pca_sugestoes')
         .update({ situacao: 'aceita', item_id: data.id })
         .eq('id', sugestaoId);
-      if (e2) throw e2;
+      if (e2) {
+        // desfaz o item lançado para o PCA não ficar com o item e a sugestão ainda pendente
+        await supabase.from('pca_itens').update({ situacao: 'excluido' }).eq('id', data.id);
+        throw e2;
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [CHAVE] });

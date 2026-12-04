@@ -82,6 +82,11 @@ serve(async (req) => {
     if (leituraError) return respostaJson(cors, 500, { error: "Não foi possível ler as sugestões" });
     if (!linhas?.length) return respostaJson(cors, 200, { explicadas: 0, restantes: 0 });
 
+    // a chave antes da cota: sem IA configurada, o pedido não gasta o limite
+    const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
+    if (!GEMINI_API_KEY) return respostaJson(cors, 503, { error: "A IA não está configurada no servidor. A lista do cruzamento continua valendo." });
+    const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") || "gemini-flash-latest";
+
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
@@ -105,9 +110,6 @@ serve(async (req) => {
       return { id: `s${k + 1}`, origem: l.origem, titulo: mascarar(l.titulo), detalhe: l.detalhe ? mascarar(l.detalhe) : null };
     });
 
-    const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
-    if (!GEMINI_API_KEY) return respostaJson(cors, 503, { error: "A IA não está configurada no servidor. A lista do cruzamento continua valendo." });
-    const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") || "gemini-flash-latest";
 
     const aiResponse = await fetchComTempoLimite("A IA", `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
       method: "POST",
@@ -159,7 +161,7 @@ serve(async (req) => {
     for (const r of Array.isArray(resposta?.itens) ? resposta.itens : []) {
       const id = typeof r?.id === "string" ? porCurto.get(r.id) : undefined;
       const explicacao = typeof r?.explicacao === "string" ? mascarar(r.explicacao.trim()).slice(0, 1000) : "";
-      const termo = typeof r?.termo === "string" ? r.termo.trim().slice(0, 120) : "";
+      const termo = typeof r?.termo === "string" ? mascarar(r.termo.trim()).slice(0, 120) : "";
       if (!id || usados.has(id) || !explicacao) continue;
       usados.add(id);
       // só as colunas da IA, e só se a sugestão ainda está pendente no mesmo plano

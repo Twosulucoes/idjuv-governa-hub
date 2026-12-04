@@ -8048,6 +8048,7 @@ END $$;
 --   * pca_gerar_sugestoes só com compras.pca.editar (visualizar = 42501); acha natureza com empenho nos 2 anos
 --     anteriores sem item no PCA e ignora pessoal (grupo 1); some quando o item entra; a decidida não volta;
 --   * descartar sem motivo e aceitar sem item do mesmo PCA = 23514; o autor da decisão vem do banco;
+--   * pela API não se cria sugestão nem se reescreve autor, motivo ou texto sem trocar a situação;
 --   * pca_sugestoes_carimbar sem EXECUTE para a API.
 DO $$
 DECLARE
@@ -8109,13 +8110,24 @@ BEGIN
      OR (SELECT chave FROM public.pca_sugestoes WHERE id = sug) <> 'empenho:339030' THEN
     PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: autor da decisão ou chave fixa');
   END IF;
+  -- pela API, a decidida não muda de autor, motivo nem texto (só trocando a situação), e a sugestão não nasce
+  r := pg_temp.valor_desfeito_como(u_ed, 'authenticated', format(
+    'UPDATE public.pca_sugestoes SET decidido_por = %L, decidido_em = now() - interval ''9 days'', motivo_descarte = ''Outro'', '
+    'titulo = ''Falso'', explicacao_ia = ''Falsa'', termo_catalogo_ia = ''falso'' WHERE id = %L '
+    'RETURNING (decidido_por = %L AND decidido_em > now() - interval ''1 day'' AND motivo_descarte = ''Não precisa'' '
+    'AND titulo <> ''Falso'' AND explicacao_ia IS NULL AND termo_catalogo_ia IS NULL)::text', u_vis, sug, u_ed));
+  IF r IS DISTINCT FROM 'true' THEN PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: API reescreve decisão ou texto da sugestão (' || r || ')'); END IF;
+  r := pg_temp.valor_desfeito_como(u_ed, 'authenticated', format(
+    'INSERT INTO public.pca_sugestoes (plano_id, origem, chave, titulo) VALUES (%L, ''catalogo'', ''api'', ''Inventada'') RETURNING id::text', plano));
+  IF r NOT LIKE 'erro:%' THEN PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: API cria sugestão (' || r || ')'); END IF;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', u_ed, 'role', 'authenticated')::text, true);
   PERFORM public.pca_gerar_sugestoes(plano);
   IF (SELECT situacao FROM public.pca_sugestoes WHERE id = sug) <> 'descartada' THEN
     PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: descartada voltou a pendente');
   END IF;
 
   PERFORM set_config('request.jwt.claims', '', true);
-  PERFORM pg_temp.nota('COMPRAS PCA SUGESTÕES: cruzamento só com compras.pca.editar, natureza de empenho sem item, pessoal fora, sugestão some com o item, motivo e item obrigatórios, autor da decisão e decidida que não volta verificados');
+  PERFORM pg_temp.nota('COMPRAS PCA SUGESTÕES: cruzamento só com compras.pca.editar, natureza de empenho sem item, pessoal fora, sugestão some com o item, motivo e item obrigatórios, autor da decisão, decisão e texto fixos pela API, criação só pela função e decidida que não volta verificados');
 END $$;
 
 -- ---------------------------------------------------------------- Compras: pesquisa de preços (migração 20261106090000) (TRIGGERS LIGADOS)

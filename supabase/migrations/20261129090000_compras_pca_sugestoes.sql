@@ -10,8 +10,10 @@
 --   pca_gerar_sugestoes    cruza, sem IA, contratos e atas que vencem, empenhos dos 2 anos anteriores, saídas do
 --                          almoxarifado, bens em fim de vida útil, o PCA do ano anterior e o catálogo, e grava as
 --                          sugestões pendentes (SECURITY DEFINER: lê tabelas de outros módulos sem abrir a RLS delas;
---                          só textos resumidos, sem CPF, CNPJ nem nome de fornecedor).
---   pca_sugestoes_carimbar gatilho: quem decidiu e quando; descartar exige motivo; aceitar exige o item do PCA.
+--                          grava textos resumidos, sem o campo do fornecedor nem dado de servidor; o objeto do
+--                          contrato e da ata vai como está cadastrado, e a Edge Function mascara CPF e CNPJ antes da IA).
+--   pca_sugestoes_carimbar gatilho: quem decidiu e quando; descartar exige motivo; aceitar exige o item do PCA. Pela
+--                          API só se decide: criar e reescrever o texto ficam com a função e a Edge Function.
 --
 -- A explicação da IA (explicacao_ia, termo_catalogo_ia) é gravada pela Edge Function pca-ia-sugestoes (service role).
 -- Leitura: módulo compras E compras.pca.visualizar (ou editar); decisão: compras.pca.editar. Ninguém apaga pela API.
@@ -58,6 +60,11 @@ LANGUAGE plpgsql
 SET search_path = public
 AS $$
 BEGIN
+  -- Pela API (papel authenticated) a sugestão só se decide: quem cria e reescreve o texto é a função de cruzamento
+  -- (SECURITY DEFINER) e a Edge Function da IA (service role), que rodam com outro papel.
+  IF TG_OP = 'INSERT' AND current_user = 'authenticated' THEN
+    RAISE EXCEPTION 'As sugestões são criadas só pelo botão Procurar o que falta.';
+  END IF;
   NEW.atualizado_em := now();
   IF TG_OP = 'UPDATE' THEN
     -- o que o cruzamento achou não muda pela tela (só pela função de cruzamento ou pela IA)
@@ -65,6 +72,24 @@ BEGIN
     NEW.origem := OLD.origem;
     NEW.chave := OLD.chave;
     NEW.created_at := OLD.created_at;
+    IF current_user = 'authenticated' THEN
+      NEW.titulo := OLD.titulo;
+      NEW.detalhe := OLD.detalhe;
+      NEW.valor_referencia := OLD.valor_referencia;
+      NEW.tipo_sugerido := OLD.tipo_sugerido;
+      NEW.codigo_pdm := OLD.codigo_pdm;
+      NEW.codigo_servico := OLD.codigo_servico;
+      NEW.natureza_codigo := OLD.natureza_codigo;
+      NEW.explicacao_ia := OLD.explicacao_ia;
+      NEW.termo_catalogo_ia := OLD.termo_catalogo_ia;
+    END IF;
+    -- sem troca de situação, a decisão (quem, quando, item, motivo) fica como estava
+    IF NEW.situacao IS NOT DISTINCT FROM OLD.situacao THEN
+      NEW.decidido_por := OLD.decidido_por;
+      NEW.decidido_em := OLD.decidido_em;
+      NEW.item_id := OLD.item_id;
+      NEW.motivo_descarte := OLD.motivo_descarte;
+    END IF;
   END IF;
   IF TG_OP = 'INSERT' OR NEW.situacao IS DISTINCT FROM OLD.situacao THEN
     IF NEW.situacao = 'pendente' THEN
@@ -150,14 +175,13 @@ BEGIN
   v_inicio := make_date(v_ex, 1, 1);
   v_fim_janela := make_date(v_ex + 1, 3, 31);
 
-  CREATE TEMP TABLE IF NOT EXISTS _pca_achados (
+  CREATE TEMP TABLE _pca_achados (
     origem text, chave text, titulo text, detalhe text, valor_referencia numeric, tipo_sugerido text,
     codigo_pdm integer, codigo_servico integer, natureza_codigo text
   ) ON COMMIT DROP;
-  TRUNCATE _pca_achados;
 
   -- itens ativos do plano: naturezas (6 dígitos), PDMs, serviços, grupos e seções do catálogo e descrições
-  CREATE TEMP TABLE IF NOT EXISTS _pca_atual ON COMMIT DROP AS
+  CREATE TEMP TABLE _pca_atual ON COMMIT DROP AS
     SELECT i.tipo, i.codigo_pdm, i.codigo_servico, lower(i.descricao) AS descricao,
            public.pca_natureza6(n.codigo) AS n6, p.codigo_grupo, s.codigo_secao
       FROM public.pca_itens i
