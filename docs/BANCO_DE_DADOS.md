@@ -1156,6 +1156,26 @@ Todas idempotentes.
   - permissões `compras.pca.visualizar` e `compras.pca.editar` (concedidas a quem tem `compras.criar`); RLS classe
     `permissao` (`pca_*` com `leitura=` das duas, `cat_*` lidas pelo módulo; `excluir=ninguem`) e `trilha` no
     histórico; testes no bloco "Compras: PCA" de `scripts/db/testar-rls.sql`.
+- **PCA, entrega 3** (`20261129090000_compras_pca_sugestoes.sql`, mesma spec, §7; plano
+  [2026-12-04-compras-pca-entrega3.md](./superpowers/plans/2026-12-04-compras-pca-entrega3.md)):
+  - `pca_sugestoes`: o que o cruzamento achou que pode faltar no PCA (origem `contrato`, `ata`, `empenho`,
+    `almoxarifado`, `patrimonio`, `pca_anterior` ou `catalogo`; `chave` única por plano), com título, detalhe, valor de
+    referência, tipo, PDM/serviço e natureza (6 dígitos) sugeridos, a explicação e o termo de busca da IA
+    (`explicacao_ia`, `termo_catalogo_ia`, gravados pela Edge Function `pca-ia-sugestoes` com a service role) e a decisão
+    (`situacao` `pendente`/`aceita`/`descartada`, `motivo_descarte`, `item_id`, `decidido_por`, `decidido_em`);
+  - gatilho `pca_sugestoes_carimbar` (sem EXECUTE para a API): plano, origem e chave fixos; quem decidiu e quando pelo
+    banco; descartar exige motivo e aceitar exige o item do mesmo PCA (`23514`); voltar a pendente limpa a decisão;
+  - `pca_gerar_sugestoes(plano) → jsonb` (DEFINER, exige `compras.pca.editar`): cruza, sem IA e sem abrir a RLS dos
+    outros módulos, contratos (`vigente`, `aditado`, `suspenso`) e atas vigentes que terminam entre 1º/1 do exercício e
+    31/3 do seguinte (contrato sem item do PCA na mesma natureza), naturezas com empenho nos 2 anos anteriores sem item
+    no PCA (fora pessoal, juros, amortização, diárias, auxílios, obrigações, sentenças e indenizações:
+    `pca_natureza_fora_do_pca`), até 50 materiais do almoxarifado com saída em 12 meses sem item parecido, bens com a
+    vida útil esgotada até 31/12 (por categoria), o PCA do ano anterior (PDM/serviço que saiu) e grupos do CATMAT e
+    seções do CATSER sem item. Grava as pendentes novas, atualiza o texto das que continuam e tira as que deixaram de
+    valer; decididas não voltam. Textos sem CPF, CNPJ nem nome de fornecedor. Devolve `novas`, `pendentes` e
+    `por_origem`. `pca_natureza6(text)` normaliza a natureza para 6 dígitos;
+  - RLS classe `permissao` (`escrita=compras.pca.editar;excluir=ninguem;leitura=` de ver ou editar o PCA); testes no
+    bloco "Compras: PCA, sugestões" de `scripts/db/testar-rls.sql`.
 - **Processos de contratação, entrega 1** (`20261029090000_compras_processos_andamento.sql`, spec
   [2026-10-23-compras-processos-reserva-natureza-design.md](./superpowers/specs/2026-10-23-compras-processos-reserva-natureza-design.md)):
   - `processos_licitatorios` (que já existia e é referenciada por contratos, atas e solicitações) ganha `etapa` (lista

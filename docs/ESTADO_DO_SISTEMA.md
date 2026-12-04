@@ -19,13 +19,13 @@ Redirecionamento: só `Navigate`, sem `PublicPageGuard`. Curinga: `path="*"`. P�
 | Item | Quantidade |
 |---|---:|
 | Páginas (`*Page.tsx` em `src/pages`) | 234 |
-| Componentes (`.tsx` em `src/components`) | 401 |
+| Componentes (`.tsx` em `src/components`) | 402 |
 | — dos quais shadcn/ui (`src/components/ui`) | 43 |
-| — fora de `ui/` | 358 |
+| — fora de `ui/` | 359 |
 | Hooks (`src/hooks/use*.ts(x)`, sem testes) | 120 |
 | Arquivos de teste vitest (`*.test.*` em `src` e `scripts`) | 125 |
 | Linhas de `src/App.tsx` | 1502 |
-| Linhas de `src/integrations/supabase/types.ts` (gerado) | 30994 |
+| Linhas de `src/integrations/supabase/types.ts` (gerado) | 31082 |
 
 ### Páginas por pasta de `src/pages`
 
@@ -69,17 +69,17 @@ Redirecionamento: só `Navigate`, sem `PublicPageGuard`. Curinga: `path="*"`. P�
 
 | Item | Quantidade |
 |---|---:|
-| Migrações (`supabase/migrations/*.sql`) | 342 |
-| Migração mais recente | `20261128090000_compras_processos_prazos.sql` |
-| Tabelas do schema public (baseline) | 301 |
+| Migrações (`supabase/migrations/*.sql`) | 343 |
+| Migração mais recente | `20261129090000_compras_pca_sugestoes.sql` |
+| Tabelas do schema public (baseline) | 302 |
 | Views (baseline) | 18 |
-| Funções (baseline) | 408 |
-| — de gatilho (`RETURNS trigger`) | 158 |
-| — demais | 250 |
+| Funções (baseline) | 412 |
+| — de gatilho (`RETURNS trigger`) | 159 |
+| — demais | 253 |
 | Enums (baseline) | 108 |
-| Policies (`CREATE POLICY` em `supabase/baseline/**/*.sql`) | 2118 |
-| Linhas de `supabase/baseline/rls/mapa.csv` | 301 |
-| Edge Functions (`supabase/functions`, sem `_shared`/`main`) | 14 |
+| Policies (`CREATE POLICY` em `supabase/baseline/**/*.sql`) | 2124 |
+| Linhas de `supabase/baseline/rls/mapa.csv` | 302 |
+| Edge Functions (`supabase/functions`, sem `_shared`/`main`) | 15 |
 
 Tabelas, views, funções e enums vêm de `supabase/baseline/schema/01_pre_data.sql`.
 

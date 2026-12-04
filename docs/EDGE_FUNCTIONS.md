@@ -29,6 +29,7 @@ Aposentada no P06 (2026-10-15): `backup-offsite` (backup antigo em JSON para out
 | `database-schema` | Inspeciona o schema do banco (apoia a tela `DatabaseSchemaPage`). |
 | `cpsi-ai-assistant` | Assistente de IA do antigo formulário CPSI. A tela saiu na onda 5 do P23 (DFD/ETP/TR são do SEI); a função segue publicada sem chamador no front até a decisão D2 do roadmap. |
 | `conciliacao-ia-sugestoes` | Sugere casamentos para as pendências da conciliação mensal (aba "Fechamento mensal") pelo Gemini. Não grava nada: a tela mostra cada sugestão e o usuário aceita ou recusa. Exige o módulo `financeiro` e `pagamento.conciliar` (ver abaixo). |
+| `pca-ia-sugestoes` | Explica as sugestões pendentes do PCA (aba Sugestões) pelo Gemini: uma ou duas frases e um termo para buscar no catálogo. Grava só essas duas colunas em `pca_sugestoes`; aceitar ou descartar é com Compras. Exige o módulo `compras` e `compras.pca.editar` (ver abaixo). |
 | `catalogo-compras` | Ponte com o catálogo CATMAT/CATSER do portal de dados abertos do Compras.gov.br para o PCA: baixa os tipos de material e os serviços para o banco, lista os itens de um tipo de material, grava o item escolhido e lê as naturezas de despesa que o catálogo indica. Exige o módulo `compras` e a permissão do PCA (ver abaixo). |
 | `pesquisa-precos` | Pesquisa de preços de Compras: lê os preços praticados do Compras.gov.br (módulo Pesquisa de Preço da API de dados abertos) pelo código do CATMAT/CATSER e os resultados homologados do PNCP, de uma compra ou pela busca por nome. Só leitura, sem service role: a tela grava os preços escolhidos. Exige o módulo `compras` e a permissão da pesquisa de preços (ver abaixo). |
 | `bb-api` | APIs de leitura do Banco do Brasil: `status` da conexão, `extrato` (API Extratos v2, grava em `fin_extrato_lancamentos`) e `validar-conta` (API Validação de Contas v1). Exige o módulo `financeiro` e `pagamento.conciliar` (ver abaixo). |
@@ -94,6 +95,16 @@ casamento manual, com o motivo da IA na justificativa ("Sugestão da IA aceita: 
 por hora (cota `conciliacao_ia`), 8.192 tokens de resposta com 4.096 de raciocínio. O log leva só status, tamanho e
 contagens (pendências, grupos devolvidos e válidos). Antes da IA, a tela roda a busca de somas no navegador
 (`sugestoesPorSoma`) e só manda para a função o que sobrou.
+
+### Explicação das sugestões do PCA (`pca-ia-sugestoes`)
+
+Exige sessão, o módulo `compras` e `compras.pca.editar` (conferidos com o token do próprio usuário). Recebe só o
+`planoId`; lê com a sessão de quem chamou (RLS do PCA) até 60 sugestões pendentes sem explicação, as de maior valor
+primeiro, e manda ao Gemini (`GEMINI_API_KEY`, `GEMINI_MODEL`) só origem, título e detalhe, com id curto (`s1`, `s2`…)
+e CPF/CNPJ apagados (o texto já sai do banco sem nome de fornecedor). Grava, com a service role, só `explicacao_ia` e
+`termo_catalogo_ia`, e só se a sugestão continua pendente no mesmo plano. Sem `GEMINI_API_KEY`: `503` com aviso (a
+lista do cruzamento continua valendo). Limite: 20 chamadas por usuário por hora (cota `pca_ia`), 8.192 tokens de
+resposta com 2.048 de raciocínio. O log leva só status, tamanho e contagens.
 
 **Tempo limite da IA** (27/10/2026): as duas funções chamam o Gemini por `fetchComTempoLimite`
 (`supabase/functions/_shared/tempoLimite.ts`), com 40 s até chegarem os cabeçalhos da resposta. Passou disso, devolvem
@@ -188,7 +199,8 @@ paralelo não furam o limite. Só a service role executa.
 
 Desde o P12 a RPC também limita `bb-api` na ação `validar-conta` (60 por usuário por hora, tipo `bb_validar_conta`)
 e o envio de teste de `enviar-notificacao` (20 por usuário por hora, tipo `envio_teste`). A sugestão de casamentos
-da conciliação (`conciliacao-ia-sugestoes`) usa o tipo `conciliacao_ia` (20 por usuário por hora).
+da conciliação (`conciliacao-ia-sugestoes`) usa o tipo `conciliacao_ia` (20 por usuário por hora) e a explicação das
+sugestões do PCA (`pca-ia-sugestoes`), o tipo `pca_ia` (20 por usuário por hora).
 
 Trilha (onda E1, [`BANCO_DE_DADOS.md`](./BANCO_DE_DADOS.md#trilha-de-auditoria-e-servidor-responsável-do-rh--onda-e1)):
 as gravações dessas funções rodam pela service role e entram em `audit_logs` com origem `sistema`, sem autor. Por
