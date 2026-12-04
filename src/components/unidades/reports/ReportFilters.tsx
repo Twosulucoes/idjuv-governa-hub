@@ -7,7 +7,8 @@
  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
  import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
  import { ChevronDown, Filter, X } from 'lucide-react';
- import { MUNICIPIOS_RORAIMA, TIPO_UNIDADE_LABELS, STATUS_UNIDADE_LABELS } from '@/types/unidadesLocais';
+ import { MUNICIPIOS_RORAIMA, STATUS_UNIDADE_LABELS } from '@/types/unidadesLocais';
+ import { useTiposEspacoUnidade } from '@/hooks/useTiposEspacoUnidade';
  
  export interface ReportFiltersState {
    municipio: string;
@@ -33,6 +34,7 @@
    className,
  }: ReportFiltersProps) {
    const [isOpen, setIsOpen] = useState(true);
+   const { data: tiposEspaco } = useTiposEspacoUnidade();
  
    const hasActiveFilters = 
      filters.municipio !== 'all' ||
@@ -101,8 +103,9 @@
                </SelectTrigger>
                <SelectContent>
                  <SelectItem value="all">Todos os tipos</SelectItem>
-                 {Object.entries(TIPO_UNIDADE_LABELS).map(([value, label]) => (
-                   <SelectItem key={value} value={value}>{label}</SelectItem>
+                 {/* Tipos de espaço do cadastro; o valor é o nome, que é o que os relatórios mostram. */}
+                 {(tiposEspaco ?? []).map((t) => (
+                   <SelectItem key={t.id} value={t.nome}>{t.nome}</SelectItem>
                  ))}
                </SelectContent>
              </Select>

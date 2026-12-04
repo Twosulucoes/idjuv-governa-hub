@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { ModuleLayout } from "@/components/layout";
 import { ProtectedRoute } from '@/components/auth';
 import { supabase } from '@/integrations/supabase/client';
+import { useNomeTipoEspacoDasUnidades, useTiposEspacoUnidade } from '@/hooks/useTiposEspacoUnidade';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -76,6 +77,8 @@ interface UnidadeRelatorio {
   codigo_unidade: string;
   nome_unidade: string;
   tipo_unidade: string;
+  /** Nome do tipo de espaço cadastrado (Campo de futebol, Praça...); preenchido na tela. */
+  tipo_espaco_nome?: string;
   municipio: string;
   endereco_completo: string | null;
   status: string;
@@ -110,16 +113,6 @@ interface UnidadeRelatorio {
 }
 
 // Labels
-const TIPO_UNIDADE_LABELS: Record<string, string> = {
-  ginasio: 'Ginásio',
-  estadio: 'Estádio',
-  parque_aquatico: 'Parque Aquático',
-  piscina: 'Piscina',
-  complexo: 'Complexo Esportivo',
-  quadra: 'Quadra',
-  outro: 'Outro'
-};
-
 const STATUS_LABELS: Record<string, string> = {
   ativa: 'Ativa',
   inativa: 'Inativa',
@@ -207,6 +200,13 @@ function RelatoriosUnidadesLocaisContent() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterMunicipio, setFilterMunicipio] = useState<string>('all');
   const [filterTipo, setFilterTipo] = useState<string>('all');
+  const { data: tiposEspaco } = useTiposEspacoUnidade();
+  const nomeTipo = useNomeTipoEspacoDasUnidades();
+  // Relatórios agrupam e filtram pelo tipo de espaço cadastrado, não pelo tipo antigo da view.
+  const unidadesComTipo = useMemo(
+    () => unidades.map(u => ({ ...u, tipo_espaco_nome: nomeTipo(u) })),
+    [unidades, nomeTipo]
+  );
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterNatureza, setFilterNatureza] = useState<string>('all');
   const [filterDiretoria, setFilterDiretoria] = useState<string>('all');
@@ -279,7 +279,7 @@ function RelatoriosUnidadesLocaisContent() {
 
   // Filtrar unidades
   const filteredUnidades = useMemo(() => {
-    return unidades.filter(u => {
+    return unidadesComTipo.filter(u => {
       // Busca textual
       if (searchTerm) {
         const search = searchTerm.toLowerCase();
@@ -293,7 +293,7 @@ function RelatoriosUnidadesLocaisContent() {
 
       // Filtros de select
       if (filterMunicipio !== 'all' && u.municipio !== filterMunicipio) return false;
-      if (filterTipo !== 'all' && u.tipo_unidade !== filterTipo) return false;
+      if (filterTipo !== 'all' && u.tipo_espaco_nome !== filterTipo) return false;
       if (filterStatus !== 'all' && u.status !== filterStatus) return false;
       if (filterNatureza !== 'all' && u.natureza_uso !== filterNatureza) return false;
       if (filterDiretoria !== 'all' && u.diretoria_vinculada !== filterDiretoria) return false;
@@ -308,7 +308,7 @@ function RelatoriosUnidadesLocaisContent() {
 
       return true;
     });
-  }, [unidades, searchTerm, filterMunicipio, filterTipo, filterStatus, filterNatureza, filterDiretoria, filterComChefe, filterComPatrimonio, filterComAgendamentos]);
+  }, [unidadesComTipo, searchTerm, filterMunicipio, filterTipo, filterStatus, filterNatureza, filterDiretoria, filterComChefe, filterComPatrimonio, filterComAgendamentos]);
 
   // Estatísticas
   const stats = useMemo(() => {
@@ -325,11 +325,13 @@ function RelatoriosUnidadesLocaisContent() {
     const termosVigentes = filteredUnidades.reduce((acc, u) => acc + u.termos_vigentes, 0);
     
     // Por tipo
-    const porTipo = Object.keys(TIPO_UNIDADE_LABELS).map(tipo => ({
-      tipo,
-      label: TIPO_UNIDADE_LABELS[tipo],
-      quantidade: filteredUnidades.filter(u => u.tipo_unidade === tipo).length
-    })).filter(t => t.quantidade > 0);
+    const contagemPorTipo = new Map<string, number>();
+    filteredUnidades.forEach(u => {
+      const nome = u.tipo_espaco_nome || 'Não informado';
+      contagemPorTipo.set(nome, (contagemPorTipo.get(nome) ?? 0) + 1);
+    });
+    const porTipo = Array.from(contagemPorTipo, ([nome, quantidade]) => ({ tipo: nome, label: nome, quantidade }))
+      .sort((a, b) => b.quantidade - a.quantidade || a.label.localeCompare(b.label, 'pt-BR'));
 
     // Por município
     const porMunicipio = MUNICIPIOS_RORAIMA.map(mun => ({
@@ -372,7 +374,7 @@ function RelatoriosUnidadesLocaisContent() {
     const rows = filteredUnidades.map(u => [
       u.codigo_unidade,
       u.nome_unidade,
-      TIPO_UNIDADE_LABELS[u.tipo_unidade] || u.tipo_unidade,
+      u.tipo_espaco_nome || '',
       u.municipio,
       STATUS_LABELS[u.status] || u.status,
       u.natureza_uso ? NATUREZA_LABELS[u.natureza_uso] || u.natureza_uso : '',
@@ -622,8 +624,8 @@ function RelatoriosUnidadesLocaisContent() {
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="all">Todos</SelectItem>
-                          {Object.entries(TIPO_UNIDADE_LABELS).map(([key, label]) => (
-                            <SelectItem key={key} value={key}>{label}</SelectItem>
+                          {(tiposEspaco ?? []).map(t => (
+                            <SelectItem key={t.id} value={t.nome}>{t.nome}</SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
@@ -829,7 +831,7 @@ function RelatoriosUnidadesLocaisContent() {
                           {visibleColumns.tipo && (
                             <TableCell>
                               <Badge variant="outline">
-                                {TIPO_UNIDADE_LABELS[unidade.tipo_unidade] || unidade.tipo_unidade}
+                                {unidade.tipo_espaco_nome}
                               </Badge>
                             </TableCell>
                           )}

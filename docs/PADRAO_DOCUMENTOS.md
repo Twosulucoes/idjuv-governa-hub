@@ -46,7 +46,8 @@
 > inventada e a diferença para o total vira "Outros proventos/descontos".
 
 > **Onda 4 (20/10/2026, demais relatórios):** unidades locais (`unidades-relatorio-unidades-locais`: lista, ficha por
-> unidade e resumo) e listagem de unidades (`unidades-listagem`); cargos e vagas (`cargos-relatorio-cargos-vagas`),
+> unidade e resumo; desde 12/2026 a coluna Tipo e a distribuição usam `tipo_espaco_nome`, o tipo de espaço cadastrado,
+> quando a tela o manda) e listagem de unidades (`unidades-listagem`); cargos e vagas (`cargos-relatorio-cargos-vagas`),
 > quadro de cargos (`cargos-quadro-cargos`) e relatório anual de governança (`governanca-relatorio-anual`, os
 > gráficos viraram tabelas com os mesmos números); árbitros (`arbitros-relatorio-cadastro`) e federações
 > (`federacoes-relatorio`, `federacoes-relatorio-paisagem`); organograma em lista (`organograma-lista`) e desenhado
