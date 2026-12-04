@@ -101,9 +101,10 @@ contagens (pendências, grupos devolvidos e válidos). Antes da IA, a tela roda 
 Exige sessão, o módulo `compras` e `compras.pca.editar` (conferidos com o token do próprio usuário). Recebe só o
 `planoId`; lê com a sessão de quem chamou (RLS do PCA) até 60 sugestões pendentes sem explicação, as de maior valor
 primeiro, e manda ao Gemini (`GEMINI_API_KEY`, `GEMINI_MODEL`) só origem, título e detalhe, com id curto (`s1`, `s2`…)
-e CPF/CNPJ apagados (o texto já sai do banco sem nome de fornecedor). Grava, com a service role, só `explicacao_ia` e
-`termo_catalogo_ia`, e só se a sugestão continua pendente no mesmo plano. Sem `GEMINI_API_KEY`: `503` com aviso (a
-lista do cruzamento continua valendo). Limite: 20 chamadas por usuário por hora (cota `pca_ia`), 8.192 tokens de
+e CPF/CNPJ apagados (o texto sai do banco sem o campo do fornecedor; o objeto do contrato e da ata vai como está
+cadastrado, então nome de pessoa no objeto também iria). Grava, com a service role, só `explicacao_ia` e
+`termo_catalogo_ia` (também com CPF/CNPJ apagados), e só se a sugestão continua pendente no mesmo plano. Sem
+`GEMINI_API_KEY`: `503` com aviso, antes de gastar a cota (a lista do cruzamento continua valendo). Limite: 20 chamadas por usuário por hora (cota `pca_ia`), 8.192 tokens de
 resposta com 2.048 de raciocínio. O log leva só status, tamanho e contagens.
 
 **Tempo limite da IA** (27/10/2026): as duas funções chamam o Gemini por `fetchComTempoLimite`

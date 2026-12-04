@@ -1164,7 +1164,9 @@ Todas idempotentes.
     (`explicacao_ia`, `termo_catalogo_ia`, gravados pela Edge Function `pca-ia-sugestoes` com a service role) e a decisão
     (`situacao` `pendente`/`aceita`/`descartada`, `motivo_descarte`, `item_id`, `decidido_por`, `decidido_em`);
   - gatilho `pca_sugestoes_carimbar` (sem EXECUTE para a API): plano, origem e chave fixos; quem decidiu e quando pelo
-    banco; descartar exige motivo e aceitar exige o item do mesmo PCA (`23514`); voltar a pendente limpa a decisão;
+    banco; descartar exige motivo e aceitar exige o item do mesmo PCA (`23514`); voltar a pendente limpa a decisão. Pela
+    API (papel `authenticated`) a sugestão não nasce e só se decide: autor, data, item, motivo e textos (inclusive os da
+    IA) não mudam sem trocar a situação;
   - `pca_gerar_sugestoes(plano) → jsonb` (DEFINER, exige `compras.pca.editar`): cruza, sem IA e sem abrir a RLS dos
     outros módulos, contratos (`vigente`, `aditado`, `suspenso`) e atas vigentes que terminam entre 1º/1 do exercício e
     31/3 do seguinte (contrato sem item do PCA na mesma natureza), naturezas com empenho nos 2 anos anteriores sem item
@@ -1172,7 +1174,8 @@ Todas idempotentes.
     `pca_natureza_fora_do_pca`), até 50 materiais do almoxarifado com saída em 12 meses sem item parecido, bens com a
     vida útil esgotada até 31/12 (por categoria), o PCA do ano anterior (PDM/serviço que saiu) e grupos do CATMAT e
     seções do CATSER sem item. Grava as pendentes novas, atualiza o texto das que continuam e tira as que deixaram de
-    valer; decididas não voltam. Textos sem CPF, CNPJ nem nome de fornecedor. Devolve `novas`, `pendentes` e
+    valer; decididas não voltam. Textos sem o campo do fornecedor nem dado de servidor (o objeto do contrato e da ata vai
+    como está cadastrado). Devolve `novas`, `pendentes` e
     `por_origem`. `pca_natureza6(text)` normaliza a natureza para 6 dígitos;
   - RLS classe `permissao` (`escrita=compras.pca.editar;excluir=ninguem;leitura=` de ver ou editar o PCA); testes no
     bloco "Compras: PCA, sugestões" de `scripts/db/testar-rls.sql`.

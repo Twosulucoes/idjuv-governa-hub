@@ -8,7 +8,8 @@
 ## Premissas
 
 1. O cruzamento roda no banco (`pca_gerar_sugestoes`, SECURITY DEFINER): quem tem o PCA não ganha leitura de contratos,
-   empenhos, almoxarifado nem patrimônio; recebe só textos resumidos (sem CPF, CNPJ nem nome de fornecedor).
+   empenhos, almoxarifado nem patrimônio; recebe só textos resumidos (sem o campo do fornecedor nem dado de servidor; o objeto do contrato e da ata vai como está
+   cadastrado, e a Edge Function mascara CPF e CNPJ antes da IA).
 2. Regras (spec §7), com as escolhas feitas na implementação:
    - contrato `vigente`/`aditado`/`suspenso` e ata vigente com fim entre 1º/1 do exercício e 31/3 do seguinte; o
      contrato com natureza só entra se nenhum item do PCA tem a mesma natureza (6 dígitos); a ata não tem natureza e
