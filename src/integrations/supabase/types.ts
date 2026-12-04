@@ -6417,6 +6417,214 @@ export type Database = {
           },
         ]
       }
+      contrato_empenhos: {
+        Row: {
+          contrato_id: string
+          created_at: string
+          created_by: string | null
+          empenho_id: string
+          id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          contrato_id: string
+          created_at?: string
+          created_by?: string | null
+          empenho_id: string
+          id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          contrato_id?: string
+          created_at?: string
+          created_by?: string | null
+          empenho_id?: string
+          id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contrato_empenhos_contrato_id_fkey"
+            columns: ["contrato_id"]
+            isOneToOne: false
+            referencedRelation: "contratos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contrato_empenhos_empenho_id_fkey"
+            columns: ["empenho_id"]
+            isOneToOne: false
+            referencedRelation: "fin_empenhos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      contrato_nota_itens: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          item_id: string
+          nota_id: string
+          quantidade: number
+          updated_at: string
+          updated_by: string | null
+          valor: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          item_id: string
+          nota_id: string
+          quantidade: number
+          updated_at?: string
+          updated_by?: string | null
+          valor: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          item_id?: string
+          nota_id?: string
+          quantidade?: number
+          updated_at?: string
+          updated_by?: string | null
+          valor?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contrato_nota_itens_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "itens_contrato"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contrato_nota_itens_nota_id_fkey"
+            columns: ["nota_id"]
+            isOneToOne: false
+            referencedRelation: "contrato_notas_fiscais"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      contrato_notas_fiscais: {
+        Row: {
+          atesto_data: string | null
+          atesto_documento_sei: string | null
+          cancelamento_motivo: string | null
+          contrato_id: string
+          created_at: string
+          created_by: string | null
+          data_emissao: string
+          data_recebimento: string
+          descricao: string | null
+          empenho_id: string | null
+          id: string
+          liquidacao_data: string | null
+          liquidacao_numero: string | null
+          medicao_id: string | null
+          numero: string
+          ob_numero: string | null
+          observacoes: string | null
+          pagamento_data: string | null
+          periodo_fim: string | null
+          periodo_inicio: string | null
+          processo_sei_pagamento: string | null
+          serie: string | null
+          situacao: string
+          updated_at: string
+          updated_by: string | null
+          valor: number
+        }
+        ComputedFields: never
+        Insert: {
+          atesto_data?: string | null
+          atesto_documento_sei?: string | null
+          cancelamento_motivo?: string | null
+          contrato_id: string
+          created_at?: string
+          created_by?: string | null
+          data_emissao: string
+          data_recebimento?: string
+          descricao?: string | null
+          empenho_id?: string | null
+          id?: string
+          liquidacao_data?: string | null
+          liquidacao_numero?: string | null
+          medicao_id?: string | null
+          numero: string
+          ob_numero?: string | null
+          observacoes?: string | null
+          pagamento_data?: string | null
+          periodo_fim?: string | null
+          periodo_inicio?: string | null
+          processo_sei_pagamento?: string | null
+          serie?: string | null
+          situacao?: string
+          updated_at?: string
+          updated_by?: string | null
+          valor: number
+        }
+        Update: {
+          atesto_data?: string | null
+          atesto_documento_sei?: string | null
+          cancelamento_motivo?: string | null
+          contrato_id?: string
+          created_at?: string
+          created_by?: string | null
+          data_emissao?: string
+          data_recebimento?: string
+          descricao?: string | null
+          empenho_id?: string | null
+          id?: string
+          liquidacao_data?: string | null
+          liquidacao_numero?: string | null
+          medicao_id?: string | null
+          numero?: string
+          ob_numero?: string | null
+          observacoes?: string | null
+          pagamento_data?: string | null
+          periodo_fim?: string | null
+          periodo_inicio?: string | null
+          processo_sei_pagamento?: string | null
+          serie?: string | null
+          situacao?: string
+          updated_at?: string
+          updated_by?: string | null
+          valor?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contrato_notas_fiscais_contrato_id_fkey"
+            columns: ["contrato_id"]
+            isOneToOne: false
+            referencedRelation: "contratos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contrato_notas_fiscais_empenho_id_fkey"
+            columns: ["empenho_id"]
+            isOneToOne: false
+            referencedRelation: "fin_empenhos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contrato_notas_fiscais_medicao_id_fkey"
+            columns: ["medicao_id"]
+            isOneToOne: false
+            referencedRelation: "medicoes_contrato"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       contrato_responsaveis: {
         Row: {
           contrato_id: string
@@ -17380,6 +17588,8 @@ export type Database = {
           periodo_fim: string
           periodo_inicio: string
           status: Database["public"]["Enums"]["status_medicao"] | null
+          updated_at: string
+          updated_by: string | null
           valor_aprovado: number | null
           valor_medido: number
         }
@@ -17402,6 +17612,8 @@ export type Database = {
           periodo_fim: string
           periodo_inicio: string
           status?: Database["public"]["Enums"]["status_medicao"] | null
+          updated_at?: string
+          updated_by?: string | null
           valor_aprovado?: number | null
           valor_medido: number
         }
@@ -17423,6 +17635,8 @@ export type Database = {
           periodo_fim?: string
           periodo_inicio?: string
           status?: Database["public"]["Enums"]["status_medicao"] | null
+          updated_at?: string
+          updated_by?: string | null
           valor_aprovado?: number | null
           valor_medido?: number
         }
@@ -27761,9 +27975,73 @@ export type Database = {
           nome: string
         }[]
       }
+      contrato_documentos_fiplan: {
+        Args: { _contrato_id: string }
+        Returns: {
+          data: string
+          empenho_id: string
+          empenho_numero: string
+          numero: string
+          tipo: string
+          valor: number
+        }[]
+      }
+      contrato_empenho_candidato: {
+        Args: { _contrato_id: string; _empenho_id: string }
+        Returns: boolean
+      }
+      contrato_empenho_ligado: {
+        Args: { _contrato_id: string; _empenho_id: string }
+        Returns: boolean
+      }
+      contrato_empenhos_candidatos: {
+        Args: { _contrato_id: string; _exercicio?: number }
+        Returns: {
+          credor: string
+          data_empenho: string
+          empenho_id: string
+          exercicio: number
+          ligado: boolean
+          natureza: string
+          numero: string
+          processo_sei: string
+          valor_anulado: number
+          valor_empenhado: number
+        }[]
+      }
+      contrato_empenhos_resumo: {
+        Args: { _contrato_id: string }
+        Returns: {
+          credor: string
+          data_empenho: string
+          data_referencia: string
+          empenho_id: string
+          exercicio: number
+          natureza: string
+          numero: string
+          pelas_passagens: boolean
+          processo_sei: string
+          valor_anulado: number
+          valor_empenhado: number
+          valor_liquidado: number
+          valor_pago: number
+        }[]
+      }
       contrato_pode_gravar: {
         Args: Record<PropertyKey, never>
         Returns: boolean
+      }
+      contrato_recalcular_executado: {
+        Args: { _contrato_id: string }
+        Returns: undefined
+      }
+      contrato_recalcular_item: {
+        Args: { _item_id: string }
+        Returns: undefined
+      }
+      contrato_salvar_nota: {
+        Args: { _itens?: Json; _nota: Json }
+        Returns: string
       }
       contratos_importar_planilha: {
         Args: { p_arquivo: Json; p_linhas: Json; p_simular?: boolean }

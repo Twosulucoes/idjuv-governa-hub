@@ -653,6 +653,7 @@ INSERT INTO public.module_permissions_catalog (id, module_code, permission_code,
 INSERT INTO public.module_permissions_catalog (id, module_code, permission_code, label, description, category, action_type, sort_order, created_at) VALUES ('94aa404c-1568-48ac-b0f4-54efccf58fe9', 'gabinete', 'contratos.passagens.financeiro', 'Faturas e empenhos das passagens aéreas', NULL, 'Passagens', 'gerenciar', 703, '2026-10-25 04:34:32.46097+00');
 INSERT INTO public.module_permissions_catalog (id, module_code, permission_code, label, description, category, action_type, sort_order, created_at) VALUES ('8d0d1afc-b2aa-4c9b-bc57-e8e1ca209726', 'financeiro', 'financeiro.convenios.visualizar', 'Ver convênios federais (Transferegov)', NULL, 'Convênios', 'visualizar', 520, '2026-10-29 21:55:07.924083+00');
 INSERT INTO public.module_permissions_catalog (id, module_code, permission_code, label, description, category, action_type, sort_order, created_at) VALUES ('5823102d-0658-469e-b1ae-15add936636c', 'rh', 'rh.servidores.importar', 'Importar servidores do SIGRH (arquivo de créditos da Seplan)', NULL, 'Servidores', 'importar', 5, '2026-10-30 05:29:45.224257+00');
+INSERT INTO public.module_permissions_catalog (id, module_code, permission_code, label, description, category, action_type, sort_order, created_at) VALUES ('336b2331-ce8e-4332-985b-a6a3b5344214', 'contratos', 'contratos.financeiro', 'Financeiro dos contratos (notas, empenhos e medições)', NULL, 'Contratos', 'gerenciar', 4, '2026-12-04 04:02:40.01211+00');
 
 
 --
@@ -1255,6 +1256,8 @@ INSERT INTO public.role_permissions (id, role, permission, created_at, created_b
 INSERT INTO public.role_permissions (id, role, permission, created_at, created_by) VALUES ('8382bb47-1ce8-4aa5-af47-f7a317c1183b', 'manager', 'contratos.passagens.visualizar', '2026-10-24 17:55:13.90989+00', NULL);
 INSERT INTO public.role_permissions (id, role, permission, created_at, created_by) VALUES ('48ae4c6e-5b47-4ccb-867a-da6ab957218e', 'admin', 'rh.servidores.importar', '2026-10-30 05:29:45.224257+00', NULL);
 INSERT INTO public.role_permissions (id, role, permission, created_at, created_by) VALUES ('00a79e3d-912e-4d14-8e1d-d45524c60463', 'manager', 'rh.servidores.importar', '2026-10-30 05:29:45.224257+00', NULL);
+INSERT INTO public.role_permissions (id, role, permission, created_at, created_by) VALUES ('1726ee71-20c8-4679-ba3e-93e4a37bbc89', 'admin', 'contratos.financeiro', '2026-12-04 04:02:40.01211+00', NULL);
+INSERT INTO public.role_permissions (id, role, permission, created_at, created_by) VALUES ('d5decb53-3809-4815-ab85-2fe981af0c26', 'manager', 'contratos.financeiro', '2026-12-04 04:02:40.01211+00', NULL);
 
 
 --

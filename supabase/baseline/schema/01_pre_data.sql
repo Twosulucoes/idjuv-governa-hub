@@ -1886,27 +1886,6 @@ $$;
 
 
 --
--- Name: atualizar_saldo_contrato(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.atualizar_saldo_contrato() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-BEGIN
-  -- executado = medições aprovadas e pagas (a paga continua executada)
-  UPDATE public.contratos SET
-    valor_executado = (SELECT COALESCE(SUM(valor_aprovado), 0) FROM public.medicoes_contrato
-      WHERE contrato_id = COALESCE(NEW.contrato_id, OLD.contrato_id) AND status IN ('aprovada', 'paga')),
-    saldo_contrato = valor_atual - (SELECT COALESCE(SUM(valor_aprovado), 0) FROM public.medicoes_contrato
-      WHERE contrato_id = COALESCE(NEW.contrato_id, OLD.contrato_id) AND status IN ('aprovada', 'paga'))
-  WHERE id = COALESCE(NEW.contrato_id, OLD.contrato_id);
-  RETURN COALESCE(NEW, OLD);
-END;
-$$;
-
-
---
 -- Name: atualizar_tipo_servidor(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3164,6 +3143,411 @@ $$;
 
 
 --
+-- Name: contrato_conferir_desligar_empenho(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_conferir_desligar_empenho() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.contrato_notas_fiscais n
+              WHERE n.contrato_id = OLD.contrato_id AND n.empenho_id = OLD.empenho_id AND n.situacao <> 'cancelada')
+     AND NOT EXISTS (SELECT 1 FROM public.passagem_contrato_empenhos l
+                      WHERE l.contrato_id = OLD.contrato_id AND l.empenho_id = OLD.empenho_id) THEN
+    RAISE EXCEPTION 'O empenho paga notas deste contrato: tire o empenho das notas antes de desligar.' USING ERRCODE = '22023';
+  END IF;
+  RETURN OLD;
+END;
+$$;
+
+
+--
+-- Name: contrato_conferir_ligacao_empenho(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_conferir_ligacao_empenho() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND (NEW.contrato_id, NEW.empenho_id) IS DISTINCT FROM (OLD.contrato_id, OLD.empenho_id) THEN
+    RAISE EXCEPTION 'A ligação não muda: desligue e ligue de novo.' USING ERRCODE = '22023';
+  END IF;
+  IF TG_OP = 'INSERT' AND NOT public.contrato_empenho_candidato(NEW.contrato_id, NEW.empenho_id) THEN
+    RAISE EXCEPTION 'Só se liga empenho do mesmo credor ou do mesmo processo do contrato.' USING ERRCODE = '22023';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: contrato_conferir_medicao(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_conferir_medicao() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  v_status public.status_contrato;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.status <> 'rascunho' THEN
+      RAISE EXCEPTION 'Só medição em rascunho pode ser apagada.' USING ERRCODE = '42501';
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    SELECT c.status INTO v_status FROM public.contratos c WHERE c.id = NEW.contrato_id;
+    IF v_status IS NULL OR v_status = 'rascunho' THEN
+      RAISE EXCEPTION 'Medição só em contrato assinado (fora de rascunho).' USING ERRCODE = '22023';
+    END IF;
+    IF NEW.status <> 'rascunho' THEN
+      RAISE EXCEPTION 'A medição nasce em rascunho.' USING ERRCODE = '22023';
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtext('medicoes_contrato:' || NEW.contrato_id::text));
+    IF coalesce(NEW.numero_medicao, 0) <= 0 THEN
+      SELECT coalesce(max(m.numero_medicao), 0) + 1 INTO NEW.numero_medicao
+        FROM public.medicoes_contrato m WHERE m.contrato_id = NEW.contrato_id;
+    END IF;
+    NEW.created_by := coalesce(auth.uid(), NEW.created_by);
+    NEW.created_at := now();
+    NEW.aprovado_por := NULL; NEW.data_aprovacao := NULL;
+  ELSE
+    IF NEW.contrato_id IS DISTINCT FROM OLD.contrato_id OR NEW.numero_medicao IS DISTINCT FROM OLD.numero_medicao THEN
+      RAISE EXCEPTION 'O contrato e o nº da medição não mudam.' USING ERRCODE = '22023';
+    END IF;
+    NEW.created_by := OLD.created_by;
+    NEW.created_at := OLD.created_at;
+    IF NEW.status IS DISTINCT FROM OLD.status AND NOT (OLD.status::text, NEW.status::text) IN (
+         ('rascunho', 'aprovada'), ('rascunho', 'rejeitada'), ('aprovada', 'rascunho'), ('rejeitada', 'rascunho'),
+         ('enviada', 'rascunho'), ('enviada', 'aprovada'), ('enviada', 'rejeitada')) THEN
+      RAISE EXCEPTION 'A medição não vai de % para %.', OLD.status, NEW.status USING ERRCODE = '22023';
+    END IF;
+    IF OLD.status IN ('aprovada', 'paga') AND EXISTS (
+         SELECT 1 FROM public.contrato_notas_fiscais n WHERE n.medicao_id = OLD.id AND n.situacao <> 'cancelada')
+       AND (NEW.status IS DISTINCT FROM OLD.status
+            OR (NEW.valor_medido, NEW.valor_aprovado, NEW.periodo_inicio, NEW.periodo_fim)
+               IS DISTINCT FROM (OLD.valor_medido, OLD.valor_aprovado, OLD.periodo_inicio, OLD.periodo_fim)) THEN
+      RAISE EXCEPTION 'A medição já virou nota fiscal: cancele a nota antes de mudar a medição.' USING ERRCODE = '22023';
+    END IF;
+    IF NEW.status = 'aprovada' AND OLD.status IS DISTINCT FROM 'aprovada' THEN
+      -- aprovado_por aponta para servidores: o servidor do perfil de quem aprova (vazio se o perfil não tem servidor)
+      NEW.aprovado_por := (SELECT p.servidor_id FROM public.profiles p WHERE p.id = auth.uid());
+      NEW.data_aprovacao := now();
+      NEW.motivo_rejeicao := NULL;
+    ELSIF NEW.status = 'rascunho' THEN
+      NEW.aprovado_por := NULL; NEW.data_aprovacao := NULL; NEW.valor_aprovado := NULL;
+    ELSE
+      NEW.aprovado_por := OLD.aprovado_por; NEW.data_aprovacao := OLD.data_aprovacao;
+    END IF;
+  END IF;
+
+  IF NEW.periodo_fim < NEW.periodo_inicio THEN
+    RAISE EXCEPTION 'O fim do período vem antes do início.' USING ERRCODE = '22023';
+  END IF;
+  IF NEW.status = 'aprovada' AND NEW.valor_aprovado IS NULL THEN
+    RAISE EXCEPTION 'Informe o valor aprovado da medição.' USING ERRCODE = '22023';
+  END IF;
+  IF NEW.status = 'rejeitada' AND nullif(btrim(coalesce(NEW.motivo_rejeicao, '')), '') IS NULL THEN
+    RAISE EXCEPTION 'Informe o motivo da rejeição.' USING ERRCODE = '22023';
+  END IF;
+  NEW.updated_at := now();
+  NEW.updated_by := auth.uid();
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: contrato_conferir_nota(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_conferir_nota() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  v_status public.status_contrato;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.situacao <> 'recebida' THEN
+      RAISE EXCEPTION 'Só nota recebida pode ser apagada: depois do atesto, cancele com o motivo.' USING ERRCODE = '42501';
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  NEW.numero := btrim(NEW.numero);
+  NEW.serie := nullif(btrim(NEW.serie), '');
+  NEW.processo_sei_pagamento := nullif(btrim(NEW.processo_sei_pagamento), '');
+  NEW.atesto_documento_sei := nullif(btrim(NEW.atesto_documento_sei), '');
+  NEW.liquidacao_numero := nullif(btrim(NEW.liquidacao_numero), '');
+  NEW.ob_numero := nullif(btrim(NEW.ob_numero), '');
+
+  IF TG_OP = 'UPDATE' AND NEW.contrato_id IS DISTINCT FROM OLD.contrato_id THEN
+    RAISE EXCEPTION 'O contrato da nota não muda: cancele e lance de novo.' USING ERRCODE = '22023';
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    SELECT c.status INTO v_status FROM public.contratos c WHERE c.id = NEW.contrato_id;
+    IF v_status IS NULL OR v_status = 'rascunho' THEN
+      RAISE EXCEPTION 'Nota fiscal só em contrato assinado (fora de rascunho).' USING ERRCODE = '22023';
+    END IF;
+    IF NEW.situacao <> 'recebida' THEN
+      RAISE EXCEPTION 'A nota nasce recebida.' USING ERRCODE = '22023';
+    END IF;
+  ELSE
+    IF OLD.situacao = 'cancelada' THEN
+      RAISE EXCEPTION 'Nota cancelada não muda: lance uma nova.' USING ERRCODE = '22023';
+    END IF;
+    -- um passo à frente ou atrás; cancela antes de paga (mesmo FLUXO de src/lib/contratos/financeiro.ts)
+    IF NEW.situacao IS DISTINCT FROM OLD.situacao AND NOT (OLD.situacao, NEW.situacao) IN (
+         ('recebida', 'atestada'), ('recebida', 'cancelada'),
+         ('atestada', 'liquidada'), ('atestada', 'recebida'), ('atestada', 'cancelada'),
+         ('liquidada', 'paga'), ('liquidada', 'atestada'), ('liquidada', 'cancelada'),
+         ('paga', 'liquidada')) THEN
+      RAISE EXCEPTION 'A nota não vai de % para % (anda um passo por vez; paga só volta para liquidada).', OLD.situacao, NEW.situacao
+        USING ERRCODE = '22023';
+    END IF;
+    IF OLD.situacao = 'paga'
+       AND ((NEW.numero, NEW.serie, NEW.data_emissao, NEW.valor, NEW.empenho_id)
+              IS DISTINCT FROM (OLD.numero, OLD.serie, OLD.data_emissao, OLD.valor, OLD.empenho_id)
+            OR (NEW.situacao = 'paga' AND (NEW.ob_numero, NEW.pagamento_data) IS DISTINCT FROM (OLD.ob_numero, OLD.pagamento_data))) THEN
+      RAISE EXCEPTION 'Nota paga não muda de nº, data, valor, empenho nem OB: volte para liquidada antes.' USING ERRCODE = '22023';
+    END IF;
+    -- voltando, o registro do passo desfeito sai
+    IF NEW.situacao = 'recebida' THEN
+      NEW.atesto_data := NULL; NEW.atesto_documento_sei := NULL;
+    END IF;
+    IF NEW.situacao IN ('recebida', 'atestada') AND OLD.situacao IN ('liquidada', 'paga') THEN
+      NEW.liquidacao_data := NULL; NEW.liquidacao_numero := NULL;
+    END IF;
+    IF NEW.situacao = 'liquidada' AND OLD.situacao = 'paga' THEN
+      NEW.pagamento_data := NULL; NEW.ob_numero := NULL;
+    END IF;
+  END IF;
+
+  IF NEW.situacao IN ('liquidada', 'paga') AND NEW.empenho_id IS NULL THEN
+    RAISE EXCEPTION 'Informe o empenho que paga a nota antes de liquidar.' USING ERRCODE = '22023';
+  END IF;
+  IF NEW.empenho_id IS NOT NULL AND (TG_OP = 'INSERT' OR NEW.empenho_id IS DISTINCT FROM OLD.empenho_id)
+     AND NOT public.contrato_empenho_ligado(NEW.contrato_id, NEW.empenho_id) THEN
+    RAISE EXCEPTION 'O empenho não está ligado a este contrato (aba Empenhos).' USING ERRCODE = '22023';
+  END IF;
+  IF NEW.medicao_id IS NOT NULL AND (TG_OP = 'INSERT' OR NEW.medicao_id IS DISTINCT FROM OLD.medicao_id)
+     AND NOT EXISTS (SELECT 1 FROM public.medicoes_contrato m
+                      WHERE m.id = NEW.medicao_id AND m.contrato_id = NEW.contrato_id AND m.status IN ('aprovada', 'paga')) THEN
+    RAISE EXCEPTION 'Só medição aprovada deste contrato vira nota.' USING ERRCODE = '22023';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: contrato_conferir_nota_item(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_conferir_nota_item() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  v_situacao text;
+  v_contrato uuid;
+BEGIN
+  SELECT n.situacao, n.contrato_id INTO v_situacao, v_contrato
+    FROM public.contrato_notas_fiscais n WHERE n.id = coalesce(NEW.nota_id, OLD.nota_id);
+  IF TG_OP = 'DELETE' THEN
+    -- a nota recebida apagada leva os itens (cascata); nota paga não perde item
+    IF v_situacao = 'paga' THEN
+      RAISE EXCEPTION 'Nota paga não muda de itens.' USING ERRCODE = '22023';
+    END IF;
+    RETURN OLD;
+  END IF;
+  IF TG_OP = 'UPDATE' AND (NEW.nota_id, NEW.item_id) IS DISTINCT FROM (OLD.nota_id, OLD.item_id) THEN
+    RAISE EXCEPTION 'O item não troca de nota: tire e ponha de novo.' USING ERRCODE = '22023';
+  END IF;
+  IF v_situacao IN ('paga', 'cancelada') THEN
+    RAISE EXCEPTION 'Nota % não muda de itens.', v_situacao USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.itens_contrato i WHERE i.id = NEW.item_id AND i.contrato_id = v_contrato) THEN
+    RAISE EXCEPTION 'O item não é deste contrato.' USING ERRCODE = '22023';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: contrato_documentos_fiplan(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_documentos_fiplan(_contrato_id uuid) RETURNS TABLE(empenho_id uuid, empenho_numero text, tipo text, numero text, data date, valor numeric)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+BEGIN
+  IF NOT coalesce(public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos'), false) THEN
+    RAISE EXCEPTION 'Requer o módulo Contratos.' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+  SELECT d.empenho_id, e.numero::text, d.tipo, d.numero, d.data,
+         CASE d.tipo WHEN 'LIQ' THEN d.valor_liq ELSE d.valor_nob END
+    FROM public.fin_empenho_documentos_fiplan d
+    JOIN public.fin_empenhos e ON e.id = d.empenho_id
+   WHERE d.tipo IN ('LIQ', 'NOB')
+     AND public.contrato_empenho_ligado(_contrato_id, d.empenho_id)
+   ORDER BY d.data DESC, d.numero
+   LIMIT 500;
+END;
+$$;
+
+
+--
+-- Name: contrato_empenho_candidato(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_empenho_candidato(_contrato_id uuid, _empenho_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.fin_empenhos e
+      JOIN public.contratos c ON c.id = _contrato_id
+      LEFT JOIN public.fornecedores f ON f.id = c.fornecedor_id
+      LEFT JOIN public.fin_naturezas_despesa nd ON nd.id = e.natureza_despesa_id
+     WHERE e.id = _empenho_id
+       AND (e.contrato_id = c.id
+            OR (c.fornecedor_id IS NOT NULL AND e.fornecedor_id = c.fornecedor_id)
+            OR (nullif(regexp_replace(coalesce(f.codigo_credor_fiplan, ''), '\D', '', 'g'), '')
+                  = regexp_replace(coalesce(e.credor_codigo_fiplan, ''), '\D', '', 'g'))
+            OR (nullif(regexp_replace(coalesce(c.processo_sei, ''), '\D', '', 'g'), '')
+                  = regexp_replace(coalesce(e.processo_sei, ''), '\D', '', 'g'))
+            OR (c.controla_passagens
+                AND (nd.elemento = '33'
+                     OR substr(regexp_replace(coalesce(nd.codigo, ''), '[^0-9]', '', 'g'), 5, 2) = '33'))));
+$$;
+
+
+--
+-- Name: contrato_empenho_ligado(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_empenho_ligado(_contrato_id uuid, _empenho_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  SELECT EXISTS (SELECT 1 FROM public.contrato_empenhos l WHERE l.contrato_id = _contrato_id AND l.empenho_id = _empenho_id)
+      OR EXISTS (SELECT 1 FROM public.passagem_contrato_empenhos l WHERE l.contrato_id = _contrato_id AND l.empenho_id = _empenho_id);
+$$;
+
+
+--
+-- Name: contrato_empenhos_candidatos(uuid, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_empenhos_candidatos(_contrato_id uuid, _exercicio integer DEFAULT NULL::integer) RETURNS TABLE(empenho_id uuid, numero text, exercicio integer, data_empenho date, natureza text, credor text, processo_sei text, valor_empenhado numeric, valor_anulado numeric, ligado boolean)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+BEGIN
+  IF NOT coalesce((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos'))
+                  AND public.has_permission_code(auth.uid(), 'contratos.financeiro'), false) THEN
+    RAISE EXCEPTION 'Requer a permissão "Financeiro dos contratos".' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+  SELECT e.id, e.numero::text, e.exercicio, e.data_empenho, nd.codigo::text, coalesce(e.credor_nome, ''), e.processo_sei::text,
+         e.valor_empenhado, coalesce(e.valor_anulado, 0), (l.empenho_id IS NOT NULL)
+    FROM public.fin_empenhos e
+    LEFT JOIN public.fin_naturezas_despesa nd ON nd.id = e.natureza_despesa_id
+    LEFT JOIN public.contrato_empenhos l ON l.empenho_id = e.id AND l.contrato_id = _contrato_id
+   WHERE (e.exercicio = coalesce(_exercicio, extract(year FROM (now() AT TIME ZONE 'America/Boa_Vista'))::integer)
+          OR l.empenho_id IS NOT NULL)
+     AND (l.empenho_id IS NOT NULL OR public.contrato_empenho_candidato(_contrato_id, e.id))
+   ORDER BY (l.empenho_id IS NOT NULL) DESC, e.exercicio DESC, e.data_empenho DESC, e.numero
+   LIMIT 300;
+END;
+$$;
+
+
+--
+-- Name: contrato_empenhos_resumo(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_empenhos_resumo(_contrato_id uuid) RETURNS TABLE(empenho_id uuid, numero text, exercicio integer, data_empenho date, natureza text, credor text, processo_sei text, valor_empenhado numeric, valor_anulado numeric, valor_liquidado numeric, valor_pago numeric, pelas_passagens boolean, data_referencia date)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+BEGIN
+  IF NOT coalesce(public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos'), false) THEN
+    RAISE EXCEPTION 'Requer o módulo Contratos.' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+  WITH lig AS (
+    SELECT l.empenho_id, bool_and(l.passagens) AS passagens
+      FROM (SELECT ce.empenho_id, false AS passagens FROM public.contrato_empenhos ce WHERE ce.contrato_id = _contrato_id
+            UNION ALL
+            SELECT pe.empenho_id, true FROM public.passagem_contrato_empenhos pe WHERE pe.contrato_id = _contrato_id) l
+     GROUP BY l.empenho_id
+  )
+  SELECT e.id, e.numero::text, e.exercicio, e.data_empenho, nd.codigo::text, coalesce(e.credor_nome, ''),
+         e.processo_sei::text, e.valor_empenhado, coalesce(e.valor_anulado, 0), coalesce(e.valor_liquidado, 0),
+         coalesce(e.valor_pago, 0), lig.passagens, e.data_referencia_fiplan
+    FROM lig
+    JOIN public.fin_empenhos e ON e.id = lig.empenho_id
+    LEFT JOIN public.fin_naturezas_despesa nd ON nd.id = e.natureza_despesa_id
+   ORDER BY e.exercicio DESC, e.data_empenho DESC, e.numero;
+END;
+$$;
+
+
+--
+-- Name: contrato_nota_itens_recalcular(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_nota_itens_recalcular() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+BEGIN
+  IF TG_OP <> 'INSERT' THEN
+    PERFORM public.contrato_recalcular_item(OLD.item_id);
+  END IF;
+  IF TG_OP <> 'DELETE' AND (TG_OP = 'INSERT' OR NEW.item_id IS DISTINCT FROM OLD.item_id OR NEW.quantidade IS DISTINCT FROM OLD.quantidade) THEN
+    PERFORM public.contrato_recalcular_item(NEW.item_id);
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: contrato_notas_recalcular_itens(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_notas_recalcular_itens() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  v_item uuid;
+BEGIN
+  IF (NEW.situacao = 'cancelada') IS DISTINCT FROM (OLD.situacao = 'cancelada') THEN
+    FOR v_item IN SELECT ni.item_id FROM public.contrato_nota_itens ni WHERE ni.nota_id = NEW.id LOOP
+      PERFORM public.contrato_recalcular_item(v_item);
+    END LOOP;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+
+--
 -- Name: contrato_pode_gravar(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3174,6 +3558,73 @@ CREATE FUNCTION public.contrato_pode_gravar() RETURNS boolean
   SELECT (public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos'))
      AND (public.has_permission_code(auth.uid(), 'contratos.criar')
           OR public.has_permission_code(auth.uid(), 'contratos.editar'));
+$$;
+
+
+--
+-- Name: contrato_recalcular_executado(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_recalcular_executado(_contrato_id uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  v_exec numeric(15,2);
+BEGIN
+  SELECT coalesce((SELECT sum(n.valor) FROM public.contrato_notas_fiscais n
+                    WHERE n.contrato_id = _contrato_id AND n.situacao IN ('liquidada', 'paga')), 0)
+       + coalesce((SELECT sum(f.valor) FROM public.passagem_faturas f
+                    WHERE f.contrato_id = _contrato_id AND f.situacao IN ('liquidada', 'paga')), 0)
+    INTO v_exec;
+  UPDATE public.contratos c
+     SET valor_executado = v_exec,
+         saldo_contrato = c.valor_atual - v_exec
+   WHERE c.id = _contrato_id
+     AND (c.valor_executado IS DISTINCT FROM v_exec OR c.saldo_contrato IS DISTINCT FROM c.valor_atual - v_exec);
+END;
+$$;
+
+
+--
+-- Name: contrato_recalcular_executado_gatilho(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_recalcular_executado_gatilho() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+BEGIN
+  -- só o que entra, sai ou muda de valor entre as liquidadas e pagas mexe no executado
+  IF NOT ((TG_OP <> 'INSERT' AND OLD.situacao IN ('liquidada', 'paga'))
+          OR (TG_OP <> 'DELETE' AND NEW.situacao IN ('liquidada', 'paga'))) THEN
+    RETURN NULL;
+  END IF;
+  IF TG_OP = 'UPDATE' AND (NEW.situacao IN ('liquidada', 'paga')) = (OLD.situacao IN ('liquidada', 'paga'))
+     AND NEW.valor IS NOT DISTINCT FROM OLD.valor THEN
+    RETURN NULL;
+  END IF;
+  PERFORM public.contrato_recalcular_executado(coalesce(NEW.contrato_id, OLD.contrato_id));
+  RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: contrato_recalcular_item(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_recalcular_item(_item_id uuid) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  UPDATE public.itens_contrato i
+     SET quantidade_entregue = s.qtd, updated_at = now()
+    FROM (SELECT coalesce(sum(ni.quantidade), 0) AS qtd
+            FROM public.contrato_nota_itens ni
+            JOIN public.contrato_notas_fiscais n ON n.id = ni.nota_id
+           WHERE ni.item_id = _item_id AND n.situacao <> 'cancelada') s
+   WHERE i.id = _item_id AND i.quantidade_entregue IS DISTINCT FROM s.qtd;
 $$;
 
 
@@ -3210,6 +3661,71 @@ BEGIN
     NEW.nome := OLD.nome;
   END IF;
   RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: contrato_salvar_nota(jsonb, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contrato_salvar_nota(_nota jsonb, _itens jsonb DEFAULT '[]'::jsonb) RETURNS uuid
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  v_id uuid := nullif(_nota->>'id', '')::uuid;
+  v_itens uuid[];
+  n int;
+BEGIN
+  _itens := coalesce(_itens, '[]'::jsonb);
+  IF jsonb_typeof(_itens) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'Itens da nota em formato inválido.' USING ERRCODE = '22023';
+  END IF;
+  SELECT coalesce(array_agg((i->>'item_id')::uuid), '{}') INTO v_itens FROM jsonb_array_elements(_itens) i;
+
+  IF v_id IS NULL THEN
+    INSERT INTO public.contrato_notas_fiscais (contrato_id, numero, serie, data_emissao, data_recebimento, valor, empenho_id,
+                                               medicao_id, periodo_inicio, periodo_fim, descricao, processo_sei_pagamento,
+                                               observacoes)
+    VALUES ((_nota->>'contrato_id')::uuid, _nota->>'numero', _nota->>'serie', (_nota->>'data_emissao')::date,
+            coalesce(nullif(_nota->>'data_recebimento', '')::date, (now() AT TIME ZONE 'America/Boa_Vista')::date),
+            (_nota->>'valor')::numeric, nullif(_nota->>'empenho_id', '')::uuid, nullif(_nota->>'medicao_id', '')::uuid,
+            nullif(_nota->>'periodo_inicio', '')::date, nullif(_nota->>'periodo_fim', '')::date,
+            nullif(btrim(_nota->>'descricao'), ''), _nota->>'processo_sei_pagamento', nullif(btrim(_nota->>'observacoes'), ''))
+    RETURNING id INTO v_id;
+  ELSE
+    UPDATE public.contrato_notas_fiscais
+       SET numero = _nota->>'numero',
+           serie = _nota->>'serie',
+           data_emissao = (_nota->>'data_emissao')::date,
+           data_recebimento = coalesce(nullif(_nota->>'data_recebimento', '')::date, data_recebimento),
+           valor = (_nota->>'valor')::numeric,
+           empenho_id = nullif(_nota->>'empenho_id', '')::uuid,
+           medicao_id = nullif(_nota->>'medicao_id', '')::uuid,
+           periodo_inicio = nullif(_nota->>'periodo_inicio', '')::date,
+           periodo_fim = nullif(_nota->>'periodo_fim', '')::date,
+           descricao = nullif(btrim(_nota->>'descricao'), ''),
+           processo_sei_pagamento = _nota->>'processo_sei_pagamento',
+           observacoes = nullif(btrim(_nota->>'observacoes'), '')
+     WHERE id = v_id;
+    GET DIAGNOSTICS n = ROW_COUNT;
+    IF n = 0 THEN
+      RAISE EXCEPTION 'Nota não encontrada ou sem permissão para alterar.' USING ERRCODE = '42501';
+    END IF;
+    DELETE FROM public.contrato_nota_itens WHERE nota_id = v_id AND NOT (item_id = ANY (v_itens));
+  END IF;
+
+  UPDATE public.contrato_nota_itens ni
+     SET quantidade = (i->>'quantidade')::numeric, valor = (i->>'valor')::numeric
+    FROM jsonb_array_elements(_itens) i
+   WHERE ni.nota_id = v_id AND ni.item_id = (i->>'item_id')::uuid
+     AND (ni.quantidade, ni.valor) IS DISTINCT FROM ((i->>'quantidade')::numeric, (i->>'valor')::numeric);
+  INSERT INTO public.contrato_nota_itens (nota_id, item_id, quantidade, valor)
+  SELECT v_id, (i->>'item_id')::uuid, (i->>'quantidade')::numeric, (i->>'valor')::numeric
+    FROM jsonb_array_elements(_itens) i
+   WHERE NOT EXISTS (SELECT 1 FROM public.contrato_nota_itens ni WHERE ni.nota_id = v_id AND ni.item_id = (i->>'item_id')::uuid);
+  RETURN v_id;
 END;
 $$;
 
@@ -4298,6 +4814,8 @@ CREATE FUNCTION public.fechar_folha(p_folha_id uuid, p_justificativa text DEFAUL
 DECLARE
   v_folha RECORD;
   v_user_id UUID;
+  v_bloqueantes jsonb;
+  v_pendentes jsonb;
 BEGIN
   v_user_id := auth.uid();
   
@@ -4327,7 +4845,29 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'Folha deve estar em conferência ou aberta para ser fechada');
   END IF;
   
-  PERFORM public.rh_protocolo_atual('folha', format('Fechamento da folha %s/%s', v_folha.competencia_mes, v_folha.competencia_ano), NULL, jsonb_build_object('folha_id', p_folha_id, 'justificativa', p_justificativa));
+  -- Fichas com inconsistência (processar_folha_pagamento). As de tributo sem tabela ou alíquota não fecham nunca:
+  -- o INSS, o IRRF ou a parte patronal saíram zero. As demais fecham só com justificativa (20+ caracteres),
+  -- que vai para o protocolo junto com a lista.
+  SELECT coalesce(jsonb_agg(jsonb_build_object('servidor', s.nome_completo, 'inconsistencias', fc.inconsistencias)
+                            ORDER BY s.nome_completo) FILTER (WHERE fc.inconsistencias ?| public.folha_inconsistencias_bloqueantes()), '[]'::jsonb),
+         coalesce(jsonb_agg(jsonb_build_object('servidor', s.nome_completo, 'inconsistencias', fc.inconsistencias)
+                            ORDER BY s.nome_completo), '[]'::jsonb)
+    INTO v_bloqueantes, v_pendentes
+    FROM public.fichas_financeiras fc JOIN public.servidores s ON s.id = fc.servidor_id
+   WHERE fc.folha_id = p_folha_id AND fc.tem_inconsistencia;
+  IF jsonb_array_length(v_bloqueantes) > 0 THEN
+    RETURN jsonb_build_object('success', false, 'inconsistencias', v_bloqueantes, 'bloqueante', true,
+      'error', format('A folha não pode ser fechada: %s ficha(s) com INSS, IRRF ou parte patronal calculados sem tabela ou alíquota. '
+                      'Cadastre as tabelas e os parâmetros em Configurações da Folha e processe de novo.', jsonb_array_length(v_bloqueantes)));
+  END IF;
+  IF jsonb_array_length(v_pendentes) > 0 AND length(btrim(coalesce(p_justificativa, ''))) < 20 THEN
+    RETURN jsonb_build_object('success', false, 'inconsistencias', v_pendentes, 'bloqueante', false,
+      'error', format('%s ficha(s) com inconsistência. Corrija e processe de novo, ou informe uma justificativa (pelo menos 20 caracteres) para fechar assim mesmo.',
+                      jsonb_array_length(v_pendentes)));
+  END IF;
+
+  PERFORM public.rh_protocolo_atual('folha', format('Fechamento da folha %s/%s', v_folha.competencia_mes, v_folha.competencia_ano), NULL,
+    jsonb_build_object('folha_id', p_folha_id, 'justificativa', p_justificativa, 'fichas_com_inconsistencia', v_pendentes));
 
   -- Atualizar para fechada
   UPDATE public.folhas_pagamento
@@ -8601,49 +9141,6 @@ $$;
 
 
 --
--- Name: handle_new_user(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.handle_new_user() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-BEGIN
-  INSERT INTO public.profiles (id, email, full_name, is_active, tipo_usuario)
-  VALUES (
-    NEW.id,
-    NEW.email,
-    COALESCE(NEW.raw_user_meta_data->>'full_name', NEW.email),
-    false,
-    CASE WHEN NEW.raw_user_meta_data->>'tipo_usuario' = 'tecnico' THEN 'tecnico' ELSE 'servidor' END
-  )
-  ON CONFLICT (id) DO NOTHING;
-
-  INSERT INTO public.user_roles (user_id, role)
-  VALUES (NEW.id, 'user')
-  ON CONFLICT (user_id) DO NOTHING;
-
-  RETURN NEW;
-END;
-$$;
-
-
---
--- Name: handle_updated_at(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.handle_updated_at() RETURNS trigger
-    LANGUAGE plpgsql
-    SET search_path TO 'public'
-    AS $$
-BEGIN
-  NEW.updated_at = now();
-  RETURN NEW;
-END;
-$$;
-
-
---
 -- Name: governanca_importar_estrutura(jsonb, jsonb, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -8878,6 +9375,49 @@ $_$;
 --
 
 COMMENT ON FUNCTION public.governanca_importar_estrutura(p_linhas jsonb, p_arquivo jsonb, p_simular boolean) IS 'Importa a planilha da estrutura organizacional (p_simular = true só calcula; aplicação é tudo ou nada, com log em importacoes). Nunca apaga, desativa nem sobrescreve: unidade existente (mesma sigla) só ganha o que está vazio. Exige governanca.estrutura.editar. Migração 20261119090000.';
+
+
+--
+-- Name: handle_new_user(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.handle_new_user() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+BEGIN
+  INSERT INTO public.profiles (id, email, full_name, is_active, tipo_usuario)
+  VALUES (
+    NEW.id,
+    NEW.email,
+    COALESCE(NEW.raw_user_meta_data->>'full_name', NEW.email),
+    false,
+    CASE WHEN NEW.raw_user_meta_data->>'tipo_usuario' = 'tecnico' THEN 'tecnico' ELSE 'servidor' END
+  )
+  ON CONFLICT (id) DO NOTHING;
+
+  INSERT INTO public.user_roles (user_id, role)
+  VALUES (NEW.id, 'user')
+  ON CONFLICT (user_id) DO NOTHING;
+
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: handle_updated_at(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.handle_updated_at() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+BEGIN
+  NEW.updated_at = now();
+  RETURN NEW;
+END;
+$$;
 
 
 --
@@ -24069,6 +24609,112 @@ COMMENT ON TABLE public.contrato_alteracoes IS 'Alterações do contrato registr
 
 
 --
+-- Name: contrato_empenhos; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.contrato_empenhos (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    contrato_id uuid NOT NULL,
+    empenho_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid DEFAULT auth.uid(),
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by uuid
+);
+
+
+--
+-- Name: TABLE contrato_empenhos; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.contrato_empenhos IS 'Empenhos do FIPLAN (FIP 614) ligados ao contrato (C3). O contrato da agência de passagens também usa passagem_contrato_empenhos; contrato_empenhos_resumo soma as duas.';
+
+
+--
+-- Name: contrato_nota_itens; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.contrato_nota_itens (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    nota_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    quantidade numeric(18,4) NOT NULL,
+    valor numeric(15,2) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid DEFAULT auth.uid(),
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by uuid,
+    CONSTRAINT contrato_nota_itens_quantidade_check CHECK ((quantidade > (0)::numeric)),
+    CONSTRAINT contrato_nota_itens_valor_check CHECK ((valor >= (0)::numeric))
+);
+
+
+--
+-- Name: TABLE contrato_nota_itens; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.contrato_nota_itens IS 'Itens do contrato cobrados por cada nota (C3): a quantidade entregue do item é a soma das notas não canceladas.';
+
+
+--
+-- Name: contrato_notas_fiscais; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.contrato_notas_fiscais (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    contrato_id uuid NOT NULL,
+    medicao_id uuid,
+    empenho_id uuid,
+    numero text NOT NULL,
+    serie text,
+    data_emissao date NOT NULL,
+    data_recebimento date DEFAULT ((now() AT TIME ZONE 'America/Boa_Vista'::text))::date NOT NULL,
+    valor numeric(15,2) NOT NULL,
+    periodo_inicio date,
+    periodo_fim date,
+    descricao text,
+    processo_sei_pagamento text,
+    situacao text DEFAULT 'recebida'::text NOT NULL,
+    atesto_data date,
+    atesto_documento_sei text,
+    liquidacao_data date,
+    liquidacao_numero text,
+    pagamento_data date,
+    ob_numero text,
+    cancelamento_motivo text,
+    observacoes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid DEFAULT auth.uid(),
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by uuid,
+    CONSTRAINT contrato_notas_atesto_check CHECK (((situacao <> ALL (ARRAY['atestada'::text, 'liquidada'::text, 'paga'::text])) OR ((atesto_data IS NOT NULL) AND (char_length(btrim(COALESCE(atesto_documento_sei, ''::text))) >= 1)))),
+    CONSTRAINT contrato_notas_cancelamento_check CHECK (((situacao <> 'cancelada'::text) OR (char_length(btrim(COALESCE(cancelamento_motivo, ''::text))) >= 3))),
+    CONSTRAINT contrato_notas_fiscais_atesto_documento_sei_check CHECK ((char_length(atesto_documento_sei) <= 60)),
+    CONSTRAINT contrato_notas_fiscais_cancelamento_motivo_check CHECK ((char_length(cancelamento_motivo) <= 1000)),
+    CONSTRAINT contrato_notas_fiscais_descricao_check CHECK ((char_length(descricao) <= 1000)),
+    CONSTRAINT contrato_notas_fiscais_liquidacao_numero_check CHECK ((char_length(liquidacao_numero) <= 40)),
+    CONSTRAINT contrato_notas_fiscais_numero_check CHECK (((char_length(btrim(numero)) >= 1) AND (char_length(btrim(numero)) <= 40))),
+    CONSTRAINT contrato_notas_fiscais_ob_numero_check CHECK ((char_length(ob_numero) <= 40)),
+    CONSTRAINT contrato_notas_fiscais_observacoes_check CHECK ((char_length(observacoes) <= 2000)),
+    CONSTRAINT contrato_notas_fiscais_processo_sei_pagamento_check CHECK ((char_length(processo_sei_pagamento) <= 60)),
+    CONSTRAINT contrato_notas_fiscais_serie_check CHECK ((char_length(serie) <= 10)),
+    CONSTRAINT contrato_notas_fiscais_situacao_check CHECK ((situacao = ANY (ARRAY['recebida'::text, 'atestada'::text, 'liquidada'::text, 'paga'::text, 'cancelada'::text]))),
+    CONSTRAINT contrato_notas_fiscais_valor_check CHECK ((valor > (0)::numeric)),
+    CONSTRAINT contrato_notas_liquidacao_check CHECK (((situacao <> ALL (ARRAY['liquidada'::text, 'paga'::text])) OR (liquidacao_data IS NOT NULL))),
+    CONSTRAINT contrato_notas_pagamento_check CHECK (((situacao <> 'paga'::text) OR ((pagamento_data IS NOT NULL) AND (char_length(btrim(COALESCE(ob_numero, ''::text))) >= 1)))),
+    CONSTRAINT contrato_notas_periodo_check CHECK (((periodo_fim IS NULL) OR (periodo_inicio IS NULL) OR (periodo_fim >= periodo_inicio))),
+    CONSTRAINT contrato_notas_recebimento_check CHECK ((data_recebimento >= data_emissao))
+);
+
+
+--
+-- Name: TABLE contrato_notas_fiscais; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.contrato_notas_fiscais IS 'Notas fiscais do contrato (C3) e a situação até paga (com a OB/NOB). O atesto é assinado no SEI e a liquidação e o pagamento são do FIPLAN: aqui fica o registro. Paga não muda; só recebida se apaga.';
+
+
+--
 -- Name: contrato_responsaveis; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -28384,8 +29030,17 @@ CREATE TABLE public.medicoes_contrato (
     observacoes text,
     motivo_rejeicao text,
     created_at timestamp with time zone DEFAULT now(),
-    created_by uuid
+    created_by uuid,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by uuid
 );
+
+
+--
+-- Name: TABLE medicoes_contrato; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.medicoes_contrato IS 'Medições do serviço por medição e da obra (C3): rascunho → aprovada (com o valor aprovado) ou rejeitada. A aprovada vira nota fiscal; o executado do contrato sai das notas.';
 
 
 --

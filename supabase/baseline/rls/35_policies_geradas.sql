@@ -1202,6 +1202,51 @@ DROP POLICY IF EXISTS "rls_delete" ON public.contrato_alteracoes;
 CREATE POLICY "rls_delete" ON public.contrato_alteracoes FOR DELETE TO authenticated
   USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND public.has_permission_code(auth.uid(), 'contratos.editar'));
 
+-- contrato_empenhos  [permissao: compras | contratos]
+DROP POLICY IF EXISTS "rls_select" ON public.contrato_empenhos;
+CREATE POLICY "rls_select" ON public.contrato_empenhos FOR SELECT TO authenticated
+  USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')));
+DROP POLICY IF EXISTS "rls_insert" ON public.contrato_empenhos;
+CREATE POLICY "rls_insert" ON public.contrato_empenhos FOR INSERT TO authenticated
+  WITH CHECK ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'));
+DROP POLICY IF EXISTS "rls_update" ON public.contrato_empenhos;
+CREATE POLICY "rls_update" ON public.contrato_empenhos FOR UPDATE TO authenticated
+  USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'))
+  WITH CHECK ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'));
+DROP POLICY IF EXISTS "rls_delete" ON public.contrato_empenhos;
+CREATE POLICY "rls_delete" ON public.contrato_empenhos FOR DELETE TO authenticated
+  USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'));
+
+-- contrato_nota_itens  [permissao: compras | contratos]
+DROP POLICY IF EXISTS "rls_select" ON public.contrato_nota_itens;
+CREATE POLICY "rls_select" ON public.contrato_nota_itens FOR SELECT TO authenticated
+  USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')));
+DROP POLICY IF EXISTS "rls_insert" ON public.contrato_nota_itens;
+CREATE POLICY "rls_insert" ON public.contrato_nota_itens FOR INSERT TO authenticated
+  WITH CHECK ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'));
+DROP POLICY IF EXISTS "rls_update" ON public.contrato_nota_itens;
+CREATE POLICY "rls_update" ON public.contrato_nota_itens FOR UPDATE TO authenticated
+  USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'))
+  WITH CHECK ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'));
+DROP POLICY IF EXISTS "rls_delete" ON public.contrato_nota_itens;
+CREATE POLICY "rls_delete" ON public.contrato_nota_itens FOR DELETE TO authenticated
+  USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'));
+
+-- contrato_notas_fiscais  [permissao: compras | contratos]
+DROP POLICY IF EXISTS "rls_select" ON public.contrato_notas_fiscais;
+CREATE POLICY "rls_select" ON public.contrato_notas_fiscais FOR SELECT TO authenticated
+  USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')));
+DROP POLICY IF EXISTS "rls_insert" ON public.contrato_notas_fiscais;
+CREATE POLICY "rls_insert" ON public.contrato_notas_fiscais FOR INSERT TO authenticated
+  WITH CHECK ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'));
+DROP POLICY IF EXISTS "rls_update" ON public.contrato_notas_fiscais;
+CREATE POLICY "rls_update" ON public.contrato_notas_fiscais FOR UPDATE TO authenticated
+  USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'))
+  WITH CHECK ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'));
+DROP POLICY IF EXISTS "rls_delete" ON public.contrato_notas_fiscais;
+CREATE POLICY "rls_delete" ON public.contrato_notas_fiscais FOR DELETE TO authenticated
+  USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'));
+
 -- contrato_responsaveis  [permissao: compras | contratos]
 DROP POLICY IF EXISTS "rls_select" ON public.contrato_responsaveis;
 CREATE POLICY "rls_select" ON public.contrato_responsaveis FOR SELECT TO authenticated
@@ -2772,7 +2817,7 @@ DROP POLICY IF EXISTS "rls_delete" ON public.matriz_raci_processos;
 CREATE POLICY "rls_delete" ON public.matriz_raci_processos FOR DELETE TO authenticated
   USING ((public.can_access_module(auth.uid(), 'governanca')));
 
--- medicoes_contrato  [modulo: compras | contratos]
+-- medicoes_contrato  [permissao: compras | contratos]
 DROP POLICY IF EXISTS "comp_module_delete" ON public.medicoes_contrato;
 DROP POLICY IF EXISTS "comp_module_select" ON public.medicoes_contrato;
 DROP POLICY IF EXISTS "comp_module_update" ON public.medicoes_contrato;
@@ -2782,14 +2827,14 @@ CREATE POLICY "rls_select" ON public.medicoes_contrato FOR SELECT TO authenticat
   USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')));
 DROP POLICY IF EXISTS "rls_insert" ON public.medicoes_contrato;
 CREATE POLICY "rls_insert" ON public.medicoes_contrato FOR INSERT TO authenticated
-  WITH CHECK ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')));
+  WITH CHECK ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND (public.has_permission_code(auth.uid(), 'contratos.financeiro') OR public.has_permission_code(auth.uid(), 'contratos.editar')));
 DROP POLICY IF EXISTS "rls_update" ON public.medicoes_contrato;
 CREATE POLICY "rls_update" ON public.medicoes_contrato FOR UPDATE TO authenticated
-  USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')))
-  WITH CHECK ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')));
+  USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND (public.has_permission_code(auth.uid(), 'contratos.financeiro') OR public.has_permission_code(auth.uid(), 'contratos.editar')))
+  WITH CHECK ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND (public.has_permission_code(auth.uid(), 'contratos.financeiro') OR public.has_permission_code(auth.uid(), 'contratos.editar')));
 DROP POLICY IF EXISTS "rls_delete" ON public.medicoes_contrato;
 CREATE POLICY "rls_delete" ON public.medicoes_contrato FOR DELETE TO authenticated
-  USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')));
+  USING ((public.can_access_module(auth.uid(), 'compras') OR public.can_access_module(auth.uid(), 'contratos')) AND public.has_permission_code(auth.uid(), 'contratos.financeiro'));
 
 -- memorandos_lotacao  [modulo: rh]
 DROP POLICY IF EXISTS "rls_select" ON public.memorandos_lotacao;

@@ -138,6 +138,9 @@ INSERT INTO seed_ov VALUES
   ('fin_tg_movimentos', '{"tipo":"empenho"}'),
   -- alteração do contrato (migração 20261115090000): a situação anterior ao sistema é a de menos campos obrigatórios
   ('contrato_alteracoes', '{"especie":"partida","valor_variacao":1,"descricao":"Semente"}'),
+  -- nota fiscal do contrato (migração 20261129090000): valor positivo, recebida, recebimento no dia da emissão
+  ('contrato_notas_fiscais', '{"valor":1,"situacao":"recebida","data_emissao":"2099-01-01","data_recebimento":"2099-01-01","periodo_inicio":null,"periodo_fim":null,"cancelamento_motivo":null}'),
+  ('contrato_nota_itens', '{"quantidade":1,"valor":1}'),
   -- diárias do FIPLAN (migração 20261113090000): documentos com 17 dígitos; sem LIQ/NOB nem período
   ('fin_diarias_fiplan', '{"empenho_numero":"17302000199000001","liquidacao_numero":null,"nob_numero":null,"data_saida":null,"data_retorno":null}');
 -- Segunda linha (B) de tabelas semeadas em dupla sem servidor_id (classe permissao;filho=): valores que
@@ -8686,19 +8689,11 @@ BEGIN
     PERFORM pg_temp.falha('FIN gatilhos: pagamento marca "pago" sem comparar com empenhado − anulado');
   END IF;
 
-  BEGIN
-    INSERT INTO public.contratos (numero_contrato, fornecedor_id, objeto, valor_inicial, valor_atual, data_assinatura, data_inicio, data_fim)
-      VALUES ('CT-G-2032', f, 'Contrato gatilhos', 10000, 10000, '2032-01-01', '2032-01-01', '2032-12-31') RETURNING id::text INTO ct;
-    INSERT INTO public.medicoes_contrato (contrato_id, numero_medicao, periodo_inicio, periodo_fim, valor_medido, valor_aprovado, status)
-      VALUES (ct::uuid, 1, '2032-01-01', '2032-01-31', 400, 400, 'aprovada') RETURNING id::text INTO md;
-    UPDATE public.medicoes_contrato SET status = 'paga' WHERE id = md::uuid;
-    SELECT valor_executado, saldo_contrato INTO x FROM public.contratos WHERE id = ct::uuid;
-    IF x.valor_executado <> 400 OR x.saldo_contrato <> 9600 THEN
-      PERFORM pg_temp.falha(format('FIN gatilhos: medição paga sai do executado (executado %s, saldo %s)', x.valor_executado, x.saldo_contrato));
-    END IF;
-  EXCEPTION WHEN OTHERS THEN
-    PERFORM pg_temp.falha('FIN gatilhos: medição do contrato falha (' || SQLERRM || ')');
-  END;
+  -- executado do contrato: desde a C3 (migração 20261129090000) sai das notas liquidadas e pagas, não das medições
+  -- (o bloco "Contratos C3" testa o recálculo); o gatilho antigo da medição não pode voltar
+  IF to_regprocedure('public.atualizar_saldo_contrato()') IS NOT NULL THEN
+    PERFORM pg_temp.falha('FIN gatilhos: atualizar_saldo_contrato (executado pelas medições) voltou');
+  END IF;
 
   PERFORM pg_temp.nota('FIN e contratos (gatilhos de saldo): reforço e anulação de sub-empenho, liquidação aprovada no INSERT e por UPDATE, devolução ao sair de aprovada, pagamento parcial e medição paga no executado verificados');
 END $$;
@@ -9276,8 +9271,10 @@ BEGIN
     PERFORM pg_temp.falha('PASSAGENS FATURAS: persona, contrato, empenho ou beneficiário ausente'); RETURN;
   END IF;
 
-  -- contrato da agência, pedido do contrato com dois bilhetes emitidos e um a cotar; pedido sem contrato com um bilhete
-  UPDATE public.contratos SET controla_passagens = true WHERE id = ctr;
+  -- contrato da agência, pedido do contrato com dois bilhetes emitidos e um a cotar; pedido sem contrato com um bilhete.
+  -- O fornecedor semeado é fictício (sementes em modo réplica): o recálculo do executado (C3) regrava o contrato.
+  UPDATE public.contratos SET controla_passagens = true,
+         fornecedor_id = (SELECT id_a::uuid FROM semeado WHERE tabela = 'fornecedores') WHERE id = ctr;
   PERFORM set_config('request.jwt.claims', json_build_object('sub', u_ed, 'role', 'authenticated')::text, true);
   INSERT INTO public.passagem_pedidos (numero_sei, solicitante_tipo, solicitante_beneficiario_id, finalidade, contrato_id)
   VALUES ('00001.000097/2099-01', 'beneficiario', benef, 'Jogos de teste', ctr) RETURNING id INTO pedido;
@@ -9665,7 +9662,7 @@ END $$;
 --   * cadastrar exige contratos.criar (módulo sozinho, editar e passagens.editar = 42501); alterar exige contratos.editar;
 --     passagens.editar e criar só marcam controla_passagens (desmarcar = 42501); apagar só rascunho, com editar
 --     (vigente = 42501); assinado não volta a rascunho nem com admin; created_by/updated_by fixados pelo banco;
---     medição aprovada (gatilho atualizar_saldo_contrato) recalcula o saldo para quem só tem o módulo;
+--     medição: só com contratos.financeiro ou editar desde a C3 (módulo sozinho = 42501);
 --   * número único por ano (23505 no mesmo ano, aceito em outro); data_fim_atual = data_fim quando vazia;
 --   * responsáveis: nome copiado pelo banco (e não se troca à mão), servidor inativo não se designa (22023), um gestor
 --     ativo (23505), saída exige motivo (23514), não muda de contrato (22023), módulo sem permissão não grava (42501),
@@ -9752,12 +9749,11 @@ BEGIN
   IF r IS DISTINCT FROM u_criar::text || '|' || u_ed::text THEN
     PERFORM pg_temp.falha('CONTRATOS C1: created_by/updated_by aceitam o valor do cliente (' || coalesce(r, 'nulo') || ')');
   END IF;
-  -- medição aprovada recalcula o saldo do contrato pelo gatilho atualizar_saldo_contrato: quem só tem o módulo grava
-  -- (o gatilho de permissão não confere alteração que vem de outro gatilho)
+  -- medição: desde a C3 (migração 20261129090000) quem só tem o módulo não lança (o executado sai das notas)
   r := pg_temp.valor_desfeito_como(u_mod, 'authenticated', format(
-    'INSERT INTO public.medicoes_contrato (contrato_id, numero_medicao, periodo_inicio, periodo_fim, valor_medido, '
-    || 'valor_aprovado, status) VALUES (%L, 1, ''2099-01-01'', ''2099-01-31'', 10, 10, ''aprovada'') RETURNING id::text', ct));
-  IF r IS NULL OR r LIKE 'erro:%' THEN PERFORM pg_temp.falha('CONTRATOS C1: medição não recalcula o saldo (' || coalesce(r, 'nulo') || ')'); END IF;
+    'INSERT INTO public.medicoes_contrato (contrato_id, numero_medicao, periodo_inicio, periodo_fim, valor_medido) '
+    || 'VALUES (%L, 0, ''2099-01-01'', ''2099-01-31'', 10) RETURNING id::text', ct));
+  IF r NOT LIKE 'erro:42501:%' THEN PERFORM pg_temp.falha('CONTRATOS C1: módulo sem permissão lança medição (' || coalesce(r, 'nulo') || ')'); END IF;
   -- assinado não volta a rascunho (senão o "só rascunho se apaga" cairia em dois passos)
   r := pg_temp.sql_como(u_ed, 'authenticated', format('UPDATE public.contratos SET status = ''rascunho'' WHERE id = %L', ct));
   IF r NOT LIKE 'erro:42501:%' THEN PERFORM pg_temp.falha('CONTRATOS C1: editar volta contrato vigente a rascunho (' || r || ')'); END IF;
@@ -10369,6 +10365,190 @@ BEGIN
 
   PERFORM set_config('request.jwt.claims', '', true);
   PERFORM pg_temp.nota('CONTRATOS C2: alterações só com editar (forma, rascunho, troca de contrato e de espécie, apostila sem diferença fora do reajuste, autoria, trilha), valor/fim/situação pelo banco (aditivo, apostila, partida única, suspensão e retomada, rescisão e desfazer, suspenso/rescindido só pelas alterações, passagens não zera), providência (editar, apara, criar e passagens não, cadastro sem providência, data não forjada, prorrogar limpa), sino (fiscal sem módulo, perfil inativo, módulo sem editar, editar), localizador e importação com partida verificados');
+END $$;
+
+-- ---------------------------------------------------------------- Contratos C3: execução financeira (migração 20261129090000) (TRIGGERS LIGADOS)
+-- Migração 20261129090000_contratos_c3_financeiro.sql (plano docs/superpowers/plans/2026-12-04-contratos-c3-execucao-financeira.md):
+--   * nota fiscal, item da nota e ligação de empenho: só contratos.financeiro grava (módulo e editar = 42501);
+--   * nota nasce recebida, anda um passo por vez (22023), atesto com documento SEI, liquidação com empenho ligado,
+--     paga com OB (23514) e travada (22023); só recebida se apaga (42501); nota em contrato rascunho = 22023;
+--   * executado = notas liquidadas e pagas (saldo = valor atual − executado); item: quantidade entregue = notas não
+--     canceladas; empenho só do mesmo credor (22023) e não se desliga com nota (22023);
+--   * medição: nº automático, aprovada pede valor, só rascunho se apaga, a que virou nota não muda; módulo não lança;
+--   * leituras estreitas: resumo e documentos com o módulo, candidatos só com financeiro; gatilhos sem EXECUTE.
+DO $$
+DECLARE
+  u_fin uuid := (SELECT uid FROM persona WHERE nome = 'perm_contratos.financeiro');
+  u_ed uuid := (SELECT uid FROM persona WHERE nome = 'perm_contratos.editar');
+  u_criar uuid := (SELECT uid FROM persona WHERE nome = 'perm_contratos.criar');
+  u_mod uuid := (SELECT uid FROM persona WHERE nome = 'mod_contratos');
+  u_nenhum uuid := (SELECT uid FROM persona WHERE nome = 'nenhum');
+  forn uuid := (SELECT id_a::uuid FROM semeado WHERE tabela = 'fornecedores');
+  ins text; ct uuid; rasc uuid; emp uuid; emp_outro uuid; nf uuid; nf2 uuid; item uuid; med uuid; r text; x text;
+BEGIN
+  PERFORM set_config('request.jwt.claims', '', true);
+  FOREACH x IN ARRAY ARRAY['public.contrato_conferir_nota()', 'public.contrato_conferir_nota_item()',
+                           'public.contrato_conferir_medicao()', 'public.contrato_conferir_ligacao_empenho()',
+                           'public.contrato_conferir_desligar_empenho()', 'public.contrato_recalcular_executado(uuid)',
+                           'public.contrato_recalcular_item(uuid)', 'public.contrato_empenho_candidato(uuid, uuid)',
+                           'public.contrato_empenho_ligado(uuid, uuid)'] LOOP
+    IF has_function_privilege('authenticated', x, 'EXECUTE') OR has_function_privilege('anon', x, 'EXECUTE') THEN
+      PERFORM pg_temp.falha('CONTRATOS C3: ' || x || ' executável pela API');
+    END IF;
+  END LOOP;
+  FOREACH x IN ARRAY ARRAY['public.contrato_empenhos_resumo(uuid)', 'public.contrato_empenhos_candidatos(uuid, integer)',
+                           'public.contrato_documentos_fiplan(uuid)', 'public.contrato_salvar_nota(jsonb, jsonb)'] LOOP
+    IF has_function_privilege('anon', x, 'EXECUTE') THEN PERFORM pg_temp.falha('CONTRATOS C3: ' || x || ' executável por anon'); END IF;
+  END LOOP;
+  IF u_fin IS NULL OR u_ed IS NULL OR u_criar IS NULL OR forn IS NULL THEN
+    PERFORM pg_temp.falha('CONTRATOS C3: persona ou fornecedor ausente'); RETURN;
+  END IF;
+
+  -- contrato vigente do fornecedor com código de credor, empenho do mesmo credor (com uma NOB) e um de outro credor
+  UPDATE public.fornecedores SET codigo_credor_fiplan = '2001.00715-5' WHERE id = forn;
+  ins := format('INSERT INTO public.contratos (numero_contrato, ano, fornecedor_id, objeto, valor_inicial, data_assinatura, '
+    || 'data_inicio, data_fim, status) VALUES (''C3-01'', 2099, %L, ''Limpeza'', 1000, ''2099-01-01'', ''2099-01-01'', '
+    || '''2099-12-31'', ''vigente'') RETURNING id::text', forn);
+  r := pg_temp.valor_como(u_criar, 'authenticated', ins);
+  IF r LIKE 'erro:%' OR r IS NULL THEN PERFORM pg_temp.falha('CONTRATOS C3: contrato não cadastrado (' || coalesce(r, 'nulo') || ')'); RETURN; END IF;
+  ct := r::uuid;
+  rasc := pg_temp.valor_como(u_criar, 'authenticated', replace(replace(ins, 'C3-01', 'C3-02'), '''vigente''', '''rascunho'''))::uuid;
+  PERFORM set_config('request.jwt.claims', '', true);
+  INSERT INTO public.fin_empenhos (numero, exercicio, data_empenho, valor_empenhado, valor_liquidado, valor_pago, objeto, origem,
+                                   credor_codigo_fiplan, credor_nome)
+  VALUES ('17302.0001.99.00001-1', 2099, DATE '2099-01-10', 900, 300, 300, 'Limpeza', 'fiplan', '2001.00715-5', 'Contratada Teste')
+  RETURNING id INTO emp;
+  INSERT INTO public.fin_empenhos (numero, exercicio, data_empenho, valor_empenhado, objeto, origem, credor_codigo_fiplan, credor_nome)
+  VALUES ('17302.0001.99.00002-1', 2099, DATE '2099-01-10', 50, 'Outro', 'fiplan', '2001.99999-9', 'Outro credor')
+  RETURNING id INTO emp_outro;
+  INSERT INTO public.fin_empenho_documentos_fiplan (empenho_id, ordem, tipo, numero, data, valor_nob)
+  VALUES (emp, 1, 'NOB', '17302.0001.99.00009-1', DATE '2099-02-10', 300);
+
+  -- ligação do empenho: só financeiro, só do mesmo credor
+  x := format('INSERT INTO public.contrato_empenhos (contrato_id, empenho_id) VALUES (%L, %L) RETURNING id::text', ct, emp);
+  r := pg_temp.valor_desfeito_como(u_ed, 'authenticated', x);
+  IF r NOT LIKE 'erro:42501:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: editar liga empenho (' || r || ')'); END IF;
+  r := pg_temp.valor_desfeito_como(u_fin, 'authenticated',
+    format('INSERT INTO public.contrato_empenhos (contrato_id, empenho_id) VALUES (%L, %L) RETURNING id::text', ct, emp_outro));
+  IF r NOT LIKE 'erro:22023:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: empenho de outro credor ligado (' || r || ')'); END IF;
+  r := pg_temp.valor_como(u_fin, 'authenticated', x);
+  IF r LIKE 'erro:%' OR r IS NULL THEN PERFORM pg_temp.falha('CONTRATOS C3: financeiro não liga empenho (' || coalesce(r, 'nulo') || ')'); RETURN; END IF;
+
+  -- leituras estreitas
+  r := pg_temp.valor_desfeito_como(u_mod, 'authenticated', format('SELECT count(*)::text FROM public.contrato_empenhos_resumo(%L)', ct));
+  IF r IS DISTINCT FROM '1' THEN PERFORM pg_temp.falha('CONTRATOS C3: módulo não lê o resumo dos empenhos (' || coalesce(r, 'nulo') || ')'); END IF;
+  r := pg_temp.valor_desfeito_como(u_nenhum, 'authenticated', format('SELECT count(*)::text FROM public.contrato_empenhos_resumo(%L)', ct));
+  IF r NOT LIKE 'erro:42501:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: sem módulo lê o resumo (' || r || ')'); END IF;
+  r := pg_temp.valor_desfeito_como(u_mod, 'authenticated', format('SELECT count(*)::text FROM public.contrato_empenhos_candidatos(%L, 2099)', ct));
+  IF r NOT LIKE 'erro:42501:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: módulo sem financeiro lista candidatos (' || r || ')'); END IF;
+  r := pg_temp.valor_desfeito_como(u_fin, 'authenticated', format('SELECT string_agg(numero, '','') FROM public.contrato_empenhos_candidatos(%L, 2099)', ct));
+  IF r IS DISTINCT FROM '17302.0001.99.00001-1' THEN PERFORM pg_temp.falha('CONTRATOS C3: candidatos errados (' || coalesce(r, 'nulo') || ')'); END IF;
+  r := pg_temp.valor_desfeito_como(u_mod, 'authenticated', format('SELECT string_agg(tipo || '':'' || numero, '','') FROM public.contrato_documentos_fiplan(%L)', ct));
+  IF r IS DISTINCT FROM 'NOB:17302.0001.99.00009-1' THEN PERFORM pg_temp.falha('CONTRATOS C3: NOB do empenho ligado não aparece (' || coalesce(r, 'nulo') || ')'); END IF;
+
+  -- nota: só financeiro grava; contrato rascunho recusa
+  x := format('INSERT INTO public.contrato_notas_fiscais (contrato_id, numero, data_emissao, data_recebimento, valor) '
+    || 'VALUES (%L, ''NF-1'', ''2099-02-01'', ''2099-02-02'', 300) RETURNING id::text', ct);
+  FOREACH r IN ARRAY ARRAY[pg_temp.valor_desfeito_como(u_mod, 'authenticated', x), pg_temp.valor_desfeito_como(u_ed, 'authenticated', x)] LOOP
+    IF r NOT LIKE 'erro:42501:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: sem financeiro lança nota (' || r || ')'); END IF;
+  END LOOP;
+  r := pg_temp.valor_desfeito_como(u_fin, 'authenticated', replace(x, ct::text, rasc::text));
+  IF r NOT LIKE 'erro:22023:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: nota em contrato rascunho (' || r || ')'); END IF;
+  r := pg_temp.valor_como(u_fin, 'authenticated', x);
+  IF r LIKE 'erro:%' OR r IS NULL THEN PERFORM pg_temp.falha('CONTRATOS C3: financeiro não lança nota (' || coalesce(r, 'nulo') || ')'); RETURN; END IF;
+  nf := r::uuid;
+  r := pg_temp.valor_desfeito_como(u_fin, 'authenticated', x);
+  IF r NOT LIKE 'erro:23505:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: mesma nota duas vezes (' || r || ')'); END IF;
+
+  -- fluxo
+  r := pg_temp.sql_como(u_fin, 'authenticated', format('UPDATE public.contrato_notas_fiscais SET situacao = ''liquidada'', liquidacao_data = ''2099-02-05'', '
+    || 'atesto_data = ''2099-02-03'', atesto_documento_sei = ''123'', empenho_id = %L WHERE id = %L', emp, nf));
+  IF r NOT LIKE 'erro:22023:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: nota pulou o atesto (' || r || ')'); END IF;
+  r := pg_temp.sql_como(u_fin, 'authenticated', format('UPDATE public.contrato_notas_fiscais SET situacao = ''atestada'', atesto_data = ''2099-02-03'' WHERE id = %L', nf));
+  IF r NOT LIKE 'erro:23514:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: atesto sem documento SEI (' || r || ')'); END IF;
+  r := pg_temp.exec_como(u_fin, 'authenticated', format('UPDATE public.contrato_notas_fiscais SET situacao = ''atestada'', atesto_data = ''2099-02-03'', atesto_documento_sei = ''0012345'' WHERE id = %L', nf));
+  IF r <> 'ok' THEN PERFORM pg_temp.falha('CONTRATOS C3: financeiro não atesta (' || r || ')'); END IF;
+  r := pg_temp.sql_como(u_fin, 'authenticated', format('UPDATE public.contrato_notas_fiscais SET situacao = ''liquidada'', liquidacao_data = ''2099-02-05'' WHERE id = %L', nf));
+  IF r NOT LIKE 'erro:22023:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: liquidou sem empenho (' || r || ')'); END IF;
+  r := pg_temp.sql_como(u_fin, 'authenticated', format('UPDATE public.contrato_notas_fiscais SET empenho_id = %L WHERE id = %L', emp_outro, nf));
+  IF r NOT LIKE 'erro:22023:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: nota com empenho não ligado (' || r || ')'); END IF;
+  r := pg_temp.exec_como(u_fin, 'authenticated', format('UPDATE public.contrato_notas_fiscais SET situacao = ''liquidada'', liquidacao_data = ''2099-02-05'', empenho_id = %L WHERE id = %L', emp, nf));
+  IF r <> 'ok' THEN PERFORM pg_temp.falha('CONTRATOS C3: financeiro não liquida (' || r || ')'); END IF;
+  PERFORM set_config('request.jwt.claims', '', true);
+  IF (SELECT (valor_executado, saldo_contrato) FROM public.contratos WHERE id = ct) IS DISTINCT FROM (300::numeric(15,2), 700::numeric(15,2)) THEN
+    PERFORM pg_temp.falha('CONTRATOS C3: executado/saldo não recalculados pela nota liquidada');
+  END IF;
+  r := pg_temp.sql_como(u_fin, 'authenticated', format('UPDATE public.contrato_notas_fiscais SET situacao = ''paga'', pagamento_data = ''2099-02-10'' WHERE id = %L', nf));
+  IF r NOT LIKE 'erro:23514:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: paga sem OB (' || r || ')'); END IF;
+  r := pg_temp.exec_como(u_fin, 'authenticated', format('UPDATE public.contrato_notas_fiscais SET situacao = ''paga'', pagamento_data = ''2099-02-10'', ob_numero = ''17302.0001.99.00009-1'' WHERE id = %L', nf));
+  IF r <> 'ok' THEN PERFORM pg_temp.falha('CONTRATOS C3: financeiro não marca paga (' || r || ')'); END IF;
+  r := pg_temp.sql_como(u_fin, 'authenticated', format('UPDATE public.contrato_notas_fiscais SET valor = 1 WHERE id = %L', nf));
+  IF r NOT LIKE 'erro:22023:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: nota paga mudou de valor (' || r || ')'); END IF;
+  r := pg_temp.sql_como(u_fin, 'authenticated', format('UPDATE public.contrato_notas_fiscais SET situacao = ''cancelada'', cancelamento_motivo = ''erro'' WHERE id = %L', nf));
+  IF r NOT LIKE 'erro:22023:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: nota paga cancelada (' || r || ')'); END IF;
+  r := pg_temp.sql_como(u_fin, 'authenticated', format('DELETE FROM public.contrato_notas_fiscais WHERE id = %L', nf));
+  IF r NOT LIKE 'erro:42501:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: nota paga apagada (' || r || ')'); END IF;
+  r := pg_temp.sql_como(u_fin, 'authenticated', format('DELETE FROM public.contrato_empenhos WHERE contrato_id = %L', ct));
+  IF r NOT LIKE 'erro:22023:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: empenho com nota desligado (' || r || ')'); END IF;
+  -- volta para liquidada limpa a OB; o executado continua
+  r := pg_temp.exec_como(u_fin, 'authenticated', format('UPDATE public.contrato_notas_fiscais SET situacao = ''liquidada'' WHERE id = %L', nf));
+  PERFORM set_config('request.jwt.claims', '', true);
+  IF r <> 'ok' OR (SELECT ob_numero FROM public.contrato_notas_fiscais WHERE id = nf) IS NOT NULL
+     OR (SELECT valor_executado FROM public.contratos WHERE id = ct) <> 300 THEN
+    PERFORM pg_temp.falha('CONTRATOS C3: estorno do pagamento errado (' || r || ')');
+  END IF;
+
+  -- itens: quantidade entregue pelas notas; nota cancelada deixa de contar
+  item := pg_temp.valor_como(u_ed, 'authenticated', format('INSERT INTO public.itens_contrato (contrato_id, numero_item, descricao, '
+    || 'unidade_medida, quantidade, valor_unitario) VALUES (%L, 1, ''Diária de limpeza'', ''un'', 10, 50) RETURNING id::text', ct))::uuid;
+  r := pg_temp.valor_como(u_fin, 'authenticated', format('SELECT public.contrato_salvar_nota(%L::jsonb, %L::jsonb)::text',
+    json_build_object('contrato_id', ct, 'numero', 'NF-2', 'data_emissao', '2099-03-01', 'data_recebimento', '2099-03-02', 'valor', 200),
+    json_build_array(json_build_object('item_id', item, 'quantidade', 4, 'valor', 200))));
+  IF r LIKE 'erro:%' OR r IS NULL THEN PERFORM pg_temp.falha('CONTRATOS C3: salvar nota com item falhou (' || coalesce(r, 'nulo') || ')'); RETURN; END IF;
+  nf2 := r::uuid;
+  PERFORM set_config('request.jwt.claims', '', true);
+  IF (SELECT quantidade_entregue FROM public.itens_contrato WHERE id = item) <> 4 THEN
+    PERFORM pg_temp.falha('CONTRATOS C3: quantidade entregue não somou a nota');
+  END IF;
+  r := pg_temp.valor_desfeito_como(u_ed, 'authenticated', format('SELECT public.contrato_salvar_nota(%L::jsonb, ''[]''::jsonb)::text',
+    json_build_object('contrato_id', ct, 'numero', 'NF-3', 'data_emissao', '2099-03-01', 'data_recebimento', '2099-03-02', 'valor', 10)));
+  IF r NOT LIKE 'erro:42501:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: editar salva nota pela RPC (' || r || ')'); END IF;
+  r := pg_temp.exec_como(u_fin, 'authenticated', format('UPDATE public.contrato_notas_fiscais SET situacao = ''cancelada'', cancelamento_motivo = ''Nota substituída'' WHERE id = %L', nf2));
+  PERFORM set_config('request.jwt.claims', '', true);
+  IF r <> 'ok' OR (SELECT quantidade_entregue FROM public.itens_contrato WHERE id = item) <> 0 THEN
+    PERFORM pg_temp.falha('CONTRATOS C3: nota cancelada continua contando no item (' || r || ')');
+  END IF;
+  r := pg_temp.sql_como(u_fin, 'authenticated', format('UPDATE public.contrato_notas_fiscais SET situacao = ''recebida'' WHERE id = %L', nf2));
+  IF r NOT LIKE 'erro:22023:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: nota cancelada reaberta (' || r || ')'); END IF;
+
+  -- medição: módulo não lança; nº automático; aprovada com valor; a que virou nota não muda
+  x := format('INSERT INTO public.medicoes_contrato (contrato_id, numero_medicao, periodo_inicio, periodo_fim, valor_medido) '
+    || 'VALUES (%L, 0, ''2099-04-01'', ''2099-04-30'', 500) RETURNING id::text', ct);
+  r := pg_temp.valor_desfeito_como(u_mod, 'authenticated', x);
+  IF r NOT LIKE 'erro:42501:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: módulo lança medição (' || r || ')'); END IF;
+  r := pg_temp.valor_como(u_fin, 'authenticated', x);
+  IF r LIKE 'erro:%' OR r IS NULL THEN PERFORM pg_temp.falha('CONTRATOS C3: financeiro não lança medição (' || coalesce(r, 'nulo') || ')'); RETURN; END IF;
+  med := r::uuid;
+  PERFORM set_config('request.jwt.claims', '', true);
+  IF (SELECT numero_medicao FROM public.medicoes_contrato WHERE id = med) <> 1 THEN PERFORM pg_temp.falha('CONTRATOS C3: nº da medição não foi automático'); END IF;
+  r := pg_temp.sql_como(u_fin, 'authenticated', format('UPDATE public.medicoes_contrato SET status = ''aprovada'' WHERE id = %L', med));
+  IF r NOT LIKE 'erro:22023:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: medição aprovada sem valor (' || r || ')'); END IF;
+  r := pg_temp.exec_como(u_ed, 'authenticated', format('UPDATE public.medicoes_contrato SET status = ''aprovada'', valor_aprovado = 480 WHERE id = %L', med));
+  PERFORM set_config('request.jwt.claims', '', true);
+  IF r <> 'ok' OR (SELECT data_aprovacao IS NULL OR aprovado_por IS DISTINCT FROM (SELECT servidor_id FROM public.profiles WHERE id = u_ed)
+                    FROM public.medicoes_contrato WHERE id = med) THEN
+    PERFORM pg_temp.falha('CONTRATOS C3: editar não aprova a medição ou a aprovação não foi carimbada (' || r || ')');
+  END IF;
+  r := pg_temp.sql_como(u_fin, 'authenticated', format('DELETE FROM public.medicoes_contrato WHERE id = %L', med));
+  IF r NOT LIKE 'erro:42501:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: medição aprovada apagada (' || r || ')'); END IF;
+  r := pg_temp.exec_como(u_fin, 'authenticated', format('INSERT INTO public.contrato_notas_fiscais (contrato_id, numero, data_emissao, data_recebimento, valor, medicao_id) '
+    || 'VALUES (%L, ''NF-4'', ''2099-05-02'', ''2099-05-03'', 480, %L)', ct, med));
+  IF r <> 'ok' THEN PERFORM pg_temp.falha('CONTRATOS C3: medição aprovada não vira nota (' || r || ')'); END IF;
+  r := pg_temp.sql_como(u_fin, 'authenticated', format('UPDATE public.medicoes_contrato SET status = ''rascunho'' WHERE id = %L', med));
+  IF r NOT LIKE 'erro:22023:%' THEN PERFORM pg_temp.falha('CONTRATOS C3: medição com nota voltou a rascunho (' || r || ')'); END IF;
+
+  PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM pg_temp.nota('CONTRATOS C3: gravação só com contratos.financeiro, fluxo e travas da nota, executado e saldo pelas notas, quantidade entregue por item, empenho só do mesmo credor e preso às notas, medição com nº automático e travada depois da nota, leituras estreitas e gatilhos sem EXECUTE verificados');
 END $$;
 
 -- ---------------------------------------------------------------- Modelos do gerador de relatórios (migração 20261117090000)
