@@ -368,4 +368,12 @@ baixa os CSV do Transferegov, guarda só o que é do CNPJ da instituição e man
 explicação. Configuração (uma vez): [INTEGRACOES_EXTERNAS.md](./INTEGRACOES_EXTERNAS.md) §4.5. Teste local sem gravar:
 `node scripts/transferegov/sincronizar.mjs --cnpj <14 dígitos> --saida /tmp/carga.json`.
 
+### Prazos de processos por e-mail (CI diário)
+
+O workflow `.github/workflows/processos-prazos-email.yml` roda todo dia às 11:00 UTC (07:00 em Boa Vista) e à mão
+(`workflow_dispatch`, com a opção "simular"), só na `main`, no ambiente `rotinas`. Ele chama a Edge Function
+`processos-prazos-email` (segredo `ROTINAS_TOKEN` no cabeçalho), que manda ao responsável o e-mail dos prazos do dia.
+O log é público: só saem contagens. Sem configuração o job **falha** com a explicação; e-mail que falha também
+reprova o job. Configuração: [EDGE_FUNCTIONS.md](./EDGE_FUNCTIONS.md#prazos-de-processos-por-e-mail-processos-prazos-email).
+
 - **Backend / Edge Functions**: Supabase self-hosted da VPS; migrações e funções pelo CI (seções acima).

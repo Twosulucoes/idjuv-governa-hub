@@ -1,0 +1,81 @@
+name: Prazos de processos (e-mail diário)
+
+# Todo dia chama a Edge Function `processos-prazos-email`, que manda ao servidor responsável UM e-mail com os prazos
+# dos processos de contratação que estão num dia de aviso ou vencem hoje (P3b dos Processos SEI). O envio usa a
+# configuração de Administração › Envio de e-mail e WhatsApp; cada envio fica em envios_log. Rodar duas vezes no
+# mesmo dia não duplica (quem já recebeu hoje fica de fora).
+#
+# Roda às 07:00 de Boa Vista. Também roda à mão (Actions → "Prazos de processos (e-mail diário)" → Run workflow),
+# na `main`, com a opção "simular" para só contar, sem enviar.
+#
+# Configuração (guia em docs/EDGE_FUNCTIONS.md, "Rotinas agendadas"):
+#   ambiente "rotinas" com o segredo ROTINAS_TOKEN (o mesmo valor do .env das funções na VPS);
+#   variáveis do repositório VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY (as mesmas do front).
+# Sem a configuração o job FALHA com a explicação. O log é público: só contagens saem, nunca nome ou e-mail.
+on:
+  schedule:
+    - cron: "0 11 * * *" # 07:00 em Boa Vista
+  workflow_dispatch:
+    inputs:
+      simular:
+        description: "Só contar, sem enviar e-mail"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: processos-prazos-email
+  cancel-in-progress: false
+
+jobs:
+  avisar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: rotinas
+    steps:
+      - name: Conferir configuração
+        env:
+          TEM_TOKEN: ${{ secrets.ROTINAS_TOKEN != '' }}
+          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ "$TEM_TOKEN" != true ] || [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::E-mail de prazos não configurado (segredo ROTINAS_TOKEN no ambiente rotinas e variáveis VITE_SUPABASE_URL/VITE_SUPABASE_PUBLISHABLE_KEY). Ver docs/EDGE_FUNCTIONS.md, Rotinas agendadas."
+            exit 1
+          fi
+
+      - name: Mandar os e-mails do dia
+        env:
+          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          ROTINAS_TOKEN: ${{ secrets.ROTINAS_TOKEN }}
+          SIMULAR: ${{ inputs.simular == true }}
+        run: |
+          corpo=$(jq -cn --argjson s "${SIMULAR:-false}" '{simular: $s}')
+          resposta=$(curl -sS -m 600 -w '\n%{http_code}' -X POST "${SUPABASE_URL%/}/functions/v1/processos-prazos-email" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "x-rotina-token: $ROTINAS_TOKEN" -H "Content-Type: application/json" -d "$corpo" || true)
+          codigo=$(printf '%s' "$resposta" | tail -1)
+          json=$(printf '%s' "$resposta" | sed '$d')
+          if [ "$codigo" != 200 ]; then
+            echo "::error::A função respondeu HTTP $codigo. 401 = ROTINAS_TOKEN diferente do .env da VPS; 404 = função não publicada."
+            exit 1
+          fi
+          # Só contagens (a função não devolve nome nem e-mail).
+          resumo=$(printf '%s' "$json" | jq -r 'to_entries | map("    \(.key): \(.value)") | .[]')
+          echo "$resumo"
+          { echo "### Prazos de processos (e-mail diário)"; echo "$resumo"; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(printf '%s' "$json" | jq -r .envio)" = nao_configurado ]; then
+            echo "::warning::Envio de e-mail não configurado: nada foi enviado. Configure em Administração › Envio de e-mail e WhatsApp."
+          fi
+          if [ "$(printf '%s' "$json" | jq -r '.acima_do_limite // 0')" != 0 ]; then
+            echo "::warning::Mais de 300 responsáveis no dia: o restante sai ao rodar a rotina de novo (quem já recebeu não recebe outra vez)."
+          fi
+          falhas=$(printf '%s' "$json" | jq -r '.falhas // 0')
+          if [ "$falhas" != 0 ]; then
+            echo "::error::$falhas e-mail(s) falharam. O motivo fica em envios_log (origem processos_prazos)."
+            exit 1
+          fi

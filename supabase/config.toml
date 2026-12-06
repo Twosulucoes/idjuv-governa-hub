@@ -49,6 +49,11 @@ verify_jwt = true
 [functions.transferegov]
 verify_jwt = true
 
+# E-mail diário dos prazos dos processos (P3b): rotina do GitHub Actions com a chave anon (JWT) e o segredo
+# ROTINAS_TOKEN no cabeçalho x-rotina-token; sem usuário.
+[functions.processos-prazos-email]
+verify_jwt = true
+
 # Botão "Atualizar agora" de Financeiro → Convênios federais: sessão do usuário; dispara a rotina no GitHub.
 [functions.transferegov-atualizar]
 verify_jwt = true
