@@ -19,11 +19,11 @@ Redirecionamento: só `Navigate`, sem `PublicPageGuard`. Curinga: `path="*"`. P�
 | Item | Quantidade |
 |---|---:|
 | Páginas (`*Page.tsx` em `src/pages`) | 234 |
-| Componentes (`.tsx` em `src/components`) | 400 |
+| Componentes (`.tsx` em `src/components`) | 401 |
 | — dos quais shadcn/ui (`src/components/ui`) | 43 |
-| — fora de `ui/` | 357 |
+| — fora de `ui/` | 358 |
 | Hooks (`src/hooks/use*.ts(x)`, sem testes) | 120 |
-| Arquivos de teste vitest (`*.test.*` em `src` e `scripts`) | 123 |
+| Arquivos de teste vitest (`*.test.*` em `src` e `scripts`) | 125 |
 | Linhas de `src/App.tsx` | 1502 |
 | Linhas de `src/integrations/supabase/types.ts` (gerado) | 30994 |
 

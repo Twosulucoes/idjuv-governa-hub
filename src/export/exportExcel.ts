@@ -41,3 +41,28 @@ export function exportarLinhasParaExcel(
   XLSX.utils.book_append_sheet(wb, ws, (opcoes.nomeAba ?? 'Relatório').slice(0, 31));
   XLSX.writeFile(wb, nomeArquivo);
 }
+
+/**
+ * Pasta de trabalho com várias abas, cada uma a partir de linhas já montadas (PCA: itens, resumos e PNCP). A primeira
+ * linha de cada aba é o cabeçalho; as colunas de `colunasMoeda` recebem o formato de R$.
+ */
+export function exportarAbasParaExcel(
+  abas: { nome: string; linhas: (string | number | null)[][]; colunasMoeda?: number[] }[],
+  nomeArquivo: string,
+) {
+  const wb = XLSX.utils.book_new();
+  for (const aba of abas) {
+    const ws = XLSX.utils.aoa_to_sheet(aba.linhas);
+    for (let r = 1; r < aba.linhas.length; r++) {
+      for (const c of aba.colunasMoeda ?? []) {
+        const celula = ws[XLSX.utils.encode_cell({ r, c })];
+        if (celula && celula.t === 'n') celula.z = '"R$" #,##0.00';
+      }
+    }
+    ws['!cols'] = (aba.linhas[0] ?? []).map((_, c) => ({
+      wch: Math.min(60, Math.max(10, ...aba.linhas.map((l) => String(l[c] ?? '').length + 2))),
+    }));
+    XLSX.utils.book_append_sheet(wb, ws, aba.nome.slice(0, 31));
+  }
+  XLSX.writeFile(wb, nomeArquivo);
+}

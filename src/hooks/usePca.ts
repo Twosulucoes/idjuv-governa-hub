@@ -352,3 +352,46 @@ export function useSincronizarCatalogo() {
     onError: (e) => toast({ title: 'Atualização do catálogo parou', description: mensagemErro(e), variant: 'destructive' }),
   });
 }
+
+/** Catálogo completo dos itens do plano (PDM com classe e grupo, serviço com a hierarquia e itens de material), para o PDF e as planilhas. */
+export function useCatalogoDoPlano(itens: PcaItem[] | undefined) {
+  const ativos = (itens ?? []).filter((i) => i.situacao === 'ativo');
+  const unicos = (l: (number | null)[]) => [...new Set(l.filter((c): c is number => !!c))].sort((a, b) => a - b);
+  const pdms = unicos(ativos.map((i) => i.codigo_pdm));
+  const servicos = unicos(ativos.map((i) => i.codigo_servico));
+  const itensMaterial = unicos(ativos.map((i) => i.codigo_item));
+  return useQuery({
+    queryKey: [CHAVE, 'catalogo-plano', pdms.join(','), servicos.join(','), itensMaterial.join(',')],
+    enabled: itens !== undefined,
+    queryFn: async () => {
+      const [p, s, m] = await Promise.all([
+        pdms.length
+          ? supabase.from('cat_material_pdms')
+              .select('codigo_pdm, nome_pdm, codigo_classe, nome_classe, codigo_grupo, nome_grupo').in('codigo_pdm', pdms)
+          : Promise.resolve({ data: [], error: null }),
+        servicos.length
+          ? supabase.from('cat_servicos')
+              .select('codigo_servico, nome_servico, codigo_classe, nome_classe, codigo_grupo, nome_grupo, codigo_divisao, nome_divisao, codigo_secao, nome_secao')
+              .in('codigo_servico', servicos)
+          : Promise.resolve({ data: [], error: null }),
+        itensMaterial.length
+          ? supabase.from('cat_material_itens').select('codigo_item, descricao').in('codigo_item', itensMaterial)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (p.error) throw p.error;
+      if (s.error) throw s.error;
+      if (m.error) throw m.error;
+      return {
+        pdms: (p.data ?? []) as PdmCatalogoResumo[],
+        servicos: (s.data ?? []) as ServicoCatalogoResumo[],
+        itensMaterial: (m.data ?? []) as { codigo_item: number; descricao: string }[],
+      };
+    },
+  });
+}
+
+export type PdmCatalogoResumo = Pick<PdmCatalogo, 'codigo_pdm' | 'nome_pdm' | 'codigo_classe' | 'nome_classe' | 'codigo_grupo' | 'nome_grupo'>;
+export type ServicoCatalogoResumo = Pick<
+  ServicoCatalogo,
+  'codigo_servico' | 'nome_servico' | 'codigo_classe' | 'nome_classe' | 'codigo_grupo' | 'nome_grupo' | 'codigo_divisao' | 'nome_divisao' | 'codigo_secao' | 'nome_secao'
+>;
