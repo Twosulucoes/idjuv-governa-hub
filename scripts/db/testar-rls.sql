@@ -117,6 +117,8 @@ INSERT INTO seed_ov VALUES
   -- item do PCA: serviço do catálogo, sem PDM nem item de material (pca_itens_catalogo_check, migração 20261028090000)
   ('pca_itens', '{"tipo":"servico","codigo_servico":1,"codigo_pdm":null,"codigo_item":null,"quantidade":1,"valor_unitario":1,"mes_desejado":1,"numero_sei":"SEI-1","descricao":"Teste","unidade_fornecimento":"UN"}'),
   ('cat_sincronizacoes', '{"tipo":"pdm"}'),
+  -- sugestão do PCA (migração 20261129090000): pendente, sem item nem motivo
+  ('pca_sugestoes', '{"origem":"catalogo","chave":"semente","titulo":"Semente","situacao":"pendente","item_id":null,"motivo_descarte":null}'),
   -- amostra da pesquisa de preços (migração 20261106090000): à mão, inciso I (origem × parâmetro e fonte)
   ('pesquisas_precos_amostras', '{"origem":"manual","parametro":1,"considerada":true,"preco_unitario":1,"quantidade":1,"link":null,"uf":null,"fornecedor_ni":null}'),
   ('pesquisas_precos_itens', '{"tipo":"material","numero":1,"quantidade":1,"catalogo_campo":null,"codigo_catalogo":null}'),
@@ -8039,6 +8041,93 @@ BEGIN
 
   PERFORM set_config('request.jwt.claims', '', true);
   PERFORM pg_temp.nota('COMPRAS PCA: classificadores, troca pelo QDD, plano nasce rascunho, exercício único, gravação só com compras.pca.editar, valor_total, item do catálogo e trilha verificados');
+END $$;
+
+-- ---------------------------------------------------------------- Compras: PCA, sugestões (migração 20261129090000) (TRIGGERS LIGADOS)
+-- Migração 20261129090000_compras_pca_sugestoes.sql (spec 2026-10-23-compras-gerador-pca-design.md §7):
+--   * pca_gerar_sugestoes só com compras.pca.editar (visualizar = 42501); acha natureza com empenho nos 2 anos
+--     anteriores sem item no PCA e ignora pessoal (grupo 1); some quando o item entra; a decidida não volta;
+--   * descartar sem motivo e aceitar sem item do mesmo PCA = 23514; o autor da decisão vem do banco;
+--   * pela API não se cria sugestão nem se reescreve autor, motivo ou texto sem trocar a situação;
+--   * pca_sugestoes_carimbar sem EXECUTE para a API.
+DO $$
+DECLARE
+  u_ed uuid := (SELECT uid FROM persona WHERE nome = 'perm_compras.pca.editar');
+  u_vis uuid := (SELECT uid FROM persona WHERE nome = 'perm_compras.pca.visualizar');
+  v_acao uuid := (SELECT id_a::uuid FROM semeado WHERE tabela = 'fin_acoes_orcamentarias');
+  v_fonte uuid := (SELECT id_a::uuid FROM semeado WHERE tabela = 'fin_fontes_recurso');
+  nat_cons uuid := gen_random_uuid(); nat_pess uuid := gen_random_uuid();
+  plano uuid; item uuid; sug uuid; r text; j jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claims', '', true);
+  IF has_function_privilege('authenticated', 'public.pca_sugestoes_carimbar()', 'EXECUTE') THEN
+    PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: pca_sugestoes_carimbar executável pela API');
+  END IF;
+  INSERT INTO public.pca_planos (exercicio) VALUES (2098) RETURNING id INTO plano;
+  INSERT INTO public.fin_naturezas_despesa (id, codigo, nome) VALUES (nat_cons, '3.3.90.30.99', 'Material de consumo (teste)'),
+                                                                     (nat_pess, '3.1.90.11.99', 'Vencimentos (teste)');
+  SET LOCAL session_replication_role = replica;
+  PERFORM pg_temp.seed_row('fin_empenhos', jsonb_build_object('id', 'f7a00000-0000-0000-0000-000000000001', 'numero', 'PCA-SUG-1',
+    'exercicio', 2097, 'natureza_despesa_id', nat_cons, 'valor_empenhado', 500, 'valor_anulado', 0, 'status', 'emitido', 'objeto', 'Teste'));
+  PERFORM pg_temp.seed_row('fin_empenhos', jsonb_build_object('id', 'f7a00000-0000-0000-0000-000000000002', 'numero', 'PCA-SUG-2',
+    'exercicio', 2096, 'natureza_despesa_id', nat_pess, 'valor_empenhado', 900, 'valor_anulado', 0, 'status', 'emitido', 'objeto', 'Teste'));
+  SET LOCAL session_replication_role = origin;
+
+  r := pg_temp.valor_desfeito_como(u_vis, 'authenticated', format('SELECT public.pca_gerar_sugestoes(%L)::text', plano));
+  IF r NOT LIKE 'erro:42501:%' THEN PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: visualizar gera sugestões (' || r || ')'); END IF;
+
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', u_ed, 'role', 'authenticated')::text, true);
+  j := public.pca_gerar_sugestoes(plano);
+  IF NOT EXISTS (SELECT 1 FROM public.pca_sugestoes WHERE plano_id = plano AND chave = 'empenho:339030' AND situacao = 'pendente') THEN
+    PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: natureza com empenho e sem item não sugerida (' || j::text || ')');
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.pca_sugestoes WHERE plano_id = plano AND chave = 'empenho:319011') THEN
+    PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: despesa de pessoal sugerida');
+  END IF;
+  -- o item da natureza entra no PCA: a sugestão pendente sai na rodada seguinte
+  INSERT INTO public.pca_itens (plano_id, numero_sei, tipo, codigo_servico, descricao, unidade_fornecimento, quantidade, valor_unitario,
+                                mes_desejado, acao_id, fonte_recurso_id, natureza_despesa_id)
+  VALUES (plano, 'SEI-SUG-1', 'servico', 907250, 'Teste', 'UN', 1, 1, 1, v_acao, v_fonte, nat_cons) RETURNING id INTO item;
+  PERFORM public.pca_gerar_sugestoes(plano);
+  IF EXISTS (SELECT 1 FROM public.pca_sugestoes WHERE plano_id = plano AND chave = 'empenho:339030') THEN
+    PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: sugestão continua depois do item lançado');
+  END IF;
+  UPDATE public.pca_itens SET situacao = 'excluido' WHERE id = item;
+  PERFORM public.pca_gerar_sugestoes(plano);
+  SELECT id INTO sug FROM public.pca_sugestoes WHERE plano_id = plano AND chave = 'empenho:339030';
+  IF sug IS NULL THEN PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: sugestão não volta depois do item retirado'); END IF;
+
+  -- decisão: descartar sem motivo = 23514; aceitar sem item = 23514; descartada não volta
+  r := pg_temp.valor_desfeito_como(u_ed, 'authenticated', format('UPDATE public.pca_sugestoes SET situacao = ''descartada'' WHERE id = %L RETURNING id::text', sug));
+  IF r NOT LIKE 'erro:23514:%' THEN PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: descarte sem motivo aceito (' || r || ')'); END IF;
+  r := pg_temp.valor_desfeito_como(u_ed, 'authenticated', format('UPDATE public.pca_sugestoes SET situacao = ''aceita'' WHERE id = %L RETURNING id::text', sug));
+  IF r NOT LIKE 'erro:23514:%' THEN PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: aceita sem item aceita (' || r || ')'); END IF;
+  r := pg_temp.valor_desfeito_como(u_vis, 'authenticated', format('UPDATE public.pca_sugestoes SET situacao = ''descartada'', motivo_descarte = ''Não precisa'' WHERE id = %L RETURNING id::text', sug));
+  IF r <> 'vazio' AND r NOT LIKE 'erro:42501:%' THEN PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: visualizar decide (' || r || ')'); END IF;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', u_ed, 'role', 'authenticated')::text, true);
+  UPDATE public.pca_sugestoes SET situacao = 'descartada', motivo_descarte = 'Não precisa', chave = 'outra' WHERE id = sug;
+  IF (SELECT decidido_por FROM public.pca_sugestoes WHERE id = sug) IS DISTINCT FROM u_ed
+     OR (SELECT chave FROM public.pca_sugestoes WHERE id = sug) <> 'empenho:339030' THEN
+    PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: autor da decisão ou chave fixa');
+  END IF;
+  -- pela API, a decidida não muda de autor, motivo nem texto (só trocando a situação), e a sugestão não nasce
+  r := pg_temp.valor_desfeito_como(u_ed, 'authenticated', format(
+    'UPDATE public.pca_sugestoes SET decidido_por = %L, decidido_em = now() - interval ''9 days'', motivo_descarte = ''Outro'', '
+    'titulo = ''Falso'', explicacao_ia = ''Falsa'', termo_catalogo_ia = ''falso'' WHERE id = %L '
+    'RETURNING (decidido_por = %L AND decidido_em > now() - interval ''1 day'' AND motivo_descarte = ''Não precisa'' '
+    'AND titulo <> ''Falso'' AND explicacao_ia IS NULL AND termo_catalogo_ia IS NULL)::text', u_vis, sug, u_ed));
+  IF r IS DISTINCT FROM 'true' THEN PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: API reescreve decisão ou texto da sugestão (' || r || ')'); END IF;
+  r := pg_temp.valor_desfeito_como(u_ed, 'authenticated', format(
+    'INSERT INTO public.pca_sugestoes (plano_id, origem, chave, titulo) VALUES (%L, ''catalogo'', ''api'', ''Inventada'') RETURNING id::text', plano));
+  IF r NOT LIKE 'erro:%' THEN PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: API cria sugestão (' || r || ')'); END IF;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', u_ed, 'role', 'authenticated')::text, true);
+  PERFORM public.pca_gerar_sugestoes(plano);
+  IF (SELECT situacao FROM public.pca_sugestoes WHERE id = sug) <> 'descartada' THEN
+    PERFORM pg_temp.falha('COMPRAS PCA SUGESTÕES: descartada voltou a pendente');
+  END IF;
+
+  PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM pg_temp.nota('COMPRAS PCA SUGESTÕES: cruzamento só com compras.pca.editar, natureza de empenho sem item, pessoal fora, sugestão some com o item, motivo e item obrigatórios, autor da decisão, decisão e texto fixos pela API, criação só pela função e decidida que não volta verificados');
 END $$;
 
 -- ---------------------------------------------------------------- Compras: pesquisa de preços (migração 20261106090000) (TRIGGERS LIGADOS)

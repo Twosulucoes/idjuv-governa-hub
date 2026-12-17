@@ -226,6 +226,10 @@ exige superusuário e que ninguém esteja conectado ao banco de origem.
   `processo_andamentos` atualizada), no schema do baseline (colunas, tabela, gatilhos e `processo_recalcular_estado`) e
   no `overlay/40_privilegios.sql` (funções sem EXECUTE para a API); testes no bloco "Compras: processos, P1" de
   `scripts/db/testar-rls.sql` ([detalhe](./BANCO_DE_DADOS.md)).
+- As sugestões do PCA (entrega 3, migração `20261129090000`) entraram no mapa (`pca_sugestoes`, classe `permissao` com
+  `escrita=compras.pca.editar;excluir=ninguem;leitura=` de ver ou editar o PCA), no schema do baseline (tabela, gatilho
+  e as funções `pca_gerar_sugestoes`, `pca_natureza6` e `pca_natureza_fora_do_pca`) e no `overlay/40_privilegios.sql`;
+  testes no bloco "Compras: PCA, sugestões" de `scripts/db/testar-rls.sql` ([detalhe](./BANCO_DE_DADOS.md)).
 - Os prazos dos processos SEI (P3, migração `20261128090000`) entraram no mapa (`compras_prazo_tipos` e
   `processo_prazos`, classe `permissao` com `escrita=compras.processos.editar;excluir=ninguem`;
   `processo_prazo_remarcacoes`, classe `trilha`), no schema do baseline, nas sementes (`compras_prazo_tipos` em

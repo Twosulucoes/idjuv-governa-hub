@@ -20506,6 +20506,91 @@ export type Database = {
         }
         Relationships: []
       }
+      pca_sugestoes: {
+        Row: {
+          atualizado_em: string
+          chave: string
+          codigo_pdm: number | null
+          codigo_servico: number | null
+          created_at: string
+          decidido_em: string | null
+          decidido_por: string | null
+          detalhe: string | null
+          explicacao_ia: string | null
+          id: string
+          item_id: string | null
+          motivo_descarte: string | null
+          natureza_codigo: string | null
+          origem: string
+          plano_id: string
+          situacao: string
+          termo_catalogo_ia: string | null
+          tipo_sugerido: string | null
+          titulo: string
+          valor_referencia: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          atualizado_em?: string
+          chave: string
+          codigo_pdm?: number | null
+          codigo_servico?: number | null
+          created_at?: string
+          decidido_em?: string | null
+          decidido_por?: string | null
+          detalhe?: string | null
+          explicacao_ia?: string | null
+          id?: string
+          item_id?: string | null
+          motivo_descarte?: string | null
+          natureza_codigo?: string | null
+          origem: string
+          plano_id: string
+          situacao?: string
+          termo_catalogo_ia?: string | null
+          tipo_sugerido?: string | null
+          titulo: string
+          valor_referencia?: number | null
+        }
+        Update: {
+          atualizado_em?: string
+          chave?: string
+          codigo_pdm?: number | null
+          codigo_servico?: number | null
+          created_at?: string
+          decidido_em?: string | null
+          decidido_por?: string | null
+          detalhe?: string | null
+          explicacao_ia?: string | null
+          id?: string
+          item_id?: string | null
+          motivo_descarte?: string | null
+          natureza_codigo?: string | null
+          origem?: string
+          plano_id?: string
+          situacao?: string
+          termo_catalogo_ia?: string | null
+          tipo_sugerido?: string | null
+          titulo?: string
+          valor_referencia?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pca_sugestoes_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "pca_itens"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pca_sugestoes_plano_id_fkey"
+            columns: ["plano_id"]
+            isOneToOne: false
+            referencedRelation: "pca_planos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       pca_tetos: {
         Row: {
           acao_id: string
@@ -28504,6 +28589,9 @@ export type Database = {
         Returns: undefined
       }
       pca_classificadores: { Args: { _exercicio: number }; Returns: Json }
+      pca_gerar_sugestoes: { Args: { _plano_id: string }; Returns: Json }
+      pca_natureza_fora_do_pca: { Args: { _n6: string }; Returns: boolean }
+      pca_natureza6: { Args: { _codigo: string }; Returns: string }
       pca_usar_qdd: { Args: { _plano_id: string }; Returns: number }
       perfil_ativo_atual: { Args: Record<PropertyKey, never>; Returns: boolean }
       pode_atualizar_convenios_federais: {

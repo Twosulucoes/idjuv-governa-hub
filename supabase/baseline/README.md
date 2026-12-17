@@ -653,6 +653,12 @@ entrou no `01_pre_data.sql` (colunas de exclusão e de edição em `processo_and
 (`leitura=compras.processos.visualizar|compras.processos.editar`). Sem permissão nova. Testes no bloco
 "Compras: processos, P1" de `scripts/db/testar-rls.sql`.
 
+A migração `20261129090000_compras_pca_sugestoes.sql` (PCA, entrega 3: caça ao esquecido) entrou no `01_pre_data.sql`
+(tabela `pca_sugestoes` e as funções `pca_sugestoes_carimbar`, `pca_gerar_sugestoes`, `pca_natureza6` e
+`pca_natureza_fora_do_pca`), no `03_post_data.sql` (chaves, FKs, índice, gatilho, RLS e policies) e no
+`overlay/40_privilegios.sql`. No `rls/mapa.csv`, `pca_sugestoes` entra como classe `permissao`. Sem permissão nova.
+Testes no bloco "Compras: PCA, sugestões" de `scripts/db/testar-rls.sql`.
+
 A migração `20261128090000_compras_processos_prazos.sql` (processos SEI, P3: prazos, avisos e pop-up de vencidos)
 entrou no `01_pre_data.sql` (tabelas `compras_prazo_tipos`, `processo_prazos` e `processo_prazo_remarcacoes`, as
 funções `compras_normalizar_avisos`, `compras_prazo_tipos_preparar`, `processo_prazo_preparar`,

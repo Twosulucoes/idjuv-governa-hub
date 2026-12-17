@@ -55,11 +55,31 @@ interface PcaItemDialogProps {
   classificadores: ClassificadoresPca | undefined;
   salvando?: boolean;
   onSalvar: (item: PcaItemInput) => Promise<unknown>;
+  /** Item novo vindo de uma sugestão do cruzamento (aba Sugestões): já abre com descrição, tipo, natureza e busca. */
+  sugestao?: SugestaoParaItem | null;
+}
+
+export interface SugestaoParaItem {
+  descricao: string;
+  justificativa: string;
+  tipo: "material" | "servico" | null;
+  /** natureza em 6 dígitos (ex.: 339030): preenche quando só uma natureza do estado começa assim */
+  naturezaCodigo: string | null;
+  termoCatalogo: string | null;
+}
+
+/** Natureza do estado que começa com os 6 dígitos da sugestão, se for uma só. */
+function naturezaDaSugestao(s: SugestaoParaItem | null | undefined, c: ClassificadoresPca | undefined): string | undefined {
+  if (!s?.naturezaCodigo || !c) return undefined;
+  const achadas = c.naturezas.filter((n) => n.codigo.replace(/\D/g, "").startsWith(s.naturezaCodigo!));
+  return achadas.length === 1 ? achadas[0].id : undefined;
 }
 
 const paraTexto = (n: number | null | undefined) => (n == null ? "" : String(n).replace(".", ","));
 
-export function PcaItemDialog({ open, onOpenChange, item, escolhaInicial, classificadores, salvando, onSalvar }: PcaItemDialogProps) {
+export function PcaItemDialog({
+  open, onOpenChange, item, escolhaInicial, classificadores, salvando, onSalvar, sugestao,
+}: PcaItemDialogProps) {
   const form = useForm<FormData>({ resolver: zodResolver(schema) });
   const { data: setores } = useUnidadesEstrutura(open);
   const [tipo, setTipo] = useState<"material" | "servico">("material");
@@ -74,7 +94,7 @@ export function PcaItemDialog({ open, onOpenChange, item, escolhaInicial, classi
       setEscolha(null);
       return;
     }
-    setTipo((item?.tipo as "material" | "servico") ?? "material");
+    setTipo((item?.tipo as "material" | "servico") ?? sugestao?.tipo ?? "material");
     setEscolha(escolhaInicial ?? null);
     setCodigoItem(item?.codigo_item ?? null);
     setErroCatalogo(false);
@@ -82,7 +102,7 @@ export function PcaItemDialog({ open, onOpenChange, item, escolhaInicial, classi
     form.reset({
       numero_sei: item?.numero_sei ?? "",
       setor_id: item?.setor_id ?? SEM_VALOR,
-      descricao: item?.descricao ?? "",
+      descricao: item?.descricao ?? sugestao?.descricao.slice(0, 1000) ?? "",
       unidade_fornecimento: item?.unidade_fornecimento ?? "",
       quantidade: paraTexto(item?.quantidade),
       valor_unitario: paraTexto(item?.valor_unitario),
@@ -90,10 +110,11 @@ export function PcaItemDialog({ open, onOpenChange, item, escolhaInicial, classi
       prioridade: (item?.prioridade as FormData["prioridade"]) ?? "media",
       acao_id: item?.acao_id ?? "",
       fonte_recurso_id: item?.fonte_recurso_id ?? "",
-      natureza_despesa_id: item?.natureza_despesa_id ?? SEM_VALOR,
-      justificativa: item?.justificativa ?? "",
+      natureza_despesa_id: item?.natureza_despesa_id ?? naturezaDaSugestao(sugestao, classificadores) ?? SEM_VALOR,
+      justificativa: item?.justificativa ?? sugestao?.justificativa.slice(0, 2000) ?? "",
     });
-  }, [open, item, escolhaInicial, form]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- classificadores só valem na abertura
+  }, [open, item, escolhaInicial, sugestao, form]);
 
   // Natureza indicada pelo catálogo para o PDM ou serviço escolhido
   const naturezasPortal = useNaturezasDoCatalogo(tipo, open ? escolha?.codigo : null);
@@ -246,7 +267,13 @@ export function PcaItemDialog({ open, onOpenChange, item, escolhaInicial, classi
               </RadioGroup>
             </fieldset>
 
+            {sugestao?.termoCatalogo && !item && (
+              <p className="text-sm text-muted-foreground">
+                Termo sugerido pela IA para a busca no catálogo: <strong>{sugestao.termoCatalogo}</strong>
+              </p>
+            )}
             <CatalogoBusca
+              termoInicial={item ? "" : sugestao?.termoCatalogo ?? ""}
               tipo={tipo}
               escolha={escolha}
               aoEscolher={(e) => {
